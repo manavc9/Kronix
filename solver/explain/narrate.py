@@ -57,7 +57,7 @@ def narrate_assignment(
 
     car_label  = _car_label(task)
     stage_name = _stage_label(task.stage)
-    res_label  = resource.id if resource else assignment.resource_id
+    res_label  = (resource.display_label or resource.id) if resource else assignment.resource_id
     start_str  = _fmt_date(assignment.start_date)
 
     reason  = assignment.metadata.get('binding_reason', 'resource_available')
@@ -212,7 +212,8 @@ def _reason_sentence(
     constraints: List[Constraint],
 ) -> str:
     if reason == 'material_eta':
-        return f'material {detail}' if detail else 'waiting on material'
+        # detail already contains the full phrase "material ETA <date>" from the engine
+        return detail if detail else 'waiting on material'
     if reason == 'approval_pending':
         return f'approval {detail}' if detail else 'waiting on customer approval'
     if reason == 'hard_lock':
@@ -255,7 +256,9 @@ def _constraint_index(constraints: List[Constraint]) -> Dict[str, List[Constrain
 def _car_label(task: Optional[Task]) -> str:
     if task is None:
         return 'unknown car'
-    # car_id format: "car_42" → strip prefix for readability
+    if getattr(task, 'display_label', ''):
+        return task.display_label
+    # Fallback: strip "car_" prefix so "car_42" → "car 42"
     raw = task.car_id
     if raw.startswith('car_'):
         return f'car {raw[4:]}'

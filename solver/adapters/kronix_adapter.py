@@ -48,6 +48,7 @@ _NO_CLEAN_CAR_TYPES = frozenset({'Hopper', 'Gondola', 'Coal Car', 'Flat Car'})
 # Spot-name prefix → (ResourceType, set of capability tags)
 _SPOT_PREFIX_MAP: List[Tuple[str, ResourceType, FrozenSet[str]]] = [
     ('CL-',    ResourceType.CLEANING_RACK, frozenset({'general'})),
+    ('BB-',    ResourceType.BLAST_BOOTH,   frozenset({'general', 'blast_paint'})),
     ('Bay-A-', ResourceType.SHOP_SPOT,    frozenset({'general'})),
     ('Bay-B-', ResourceType.SHOP_SPOT,    frozenset({'general'})),
     ('Bay-C-', ResourceType.SHOP_SPOT,    frozenset({'general'})),
@@ -74,6 +75,7 @@ def spot_to_resource(spot: Any, facility_id: str) -> Resource:
         capabilities=caps,
         facility_id=facility_id,
         switching_cost_per_move=0.0,   # Phase 1: not modelling switching cost
+        display_label=spot.name,
     )
 
 
@@ -93,6 +95,7 @@ def work_order_to_tasks(
     car: Any,
     facility_id: str,
     today: Optional[date] = None,
+    hours_per_day: float = 8.0,
 ) -> List[Task]:
     """
     Derive the set of Tasks that still need to be scheduled for a WorkOrder.
@@ -111,6 +114,7 @@ def work_order_to_tasks(
       bp_lining_touchup_hrs, bp_buff_lining_hrs, bp_paint_booth_hrs.
 
     ``car`` fields used: id, customer_id, car_type (fallback), car_mark, car_number.
+    Commitment fields (pod_committed, committed_pod_date) are on work_order, not car.
     """
     today = today or date.today()
 
@@ -182,6 +186,7 @@ def work_order_to_tasks(
             days_in_system=days_in,
             arrival_date=arrival,
             projected_outbound=proj_out,
+            display_label=car_label,
         ))
 
     # ── MAIN_REPAIR task ──────────────────────────────────────────────────────
@@ -228,22 +233,25 @@ def work_order_to_tasks(
             days_in_system=days_in,
             arrival_date=arrival,
             projected_outbound=proj_out,
+            display_label=car_label,
         ))
 
-    # ── BLAST_PAINT task ──────────────────────────────────────────────────────
+    # ── BLAST_PAINT + MAIN_REPAIR_2 tasks ─────────────────────────────────────
+    # Both are only generated when repair isn't done AND bp hours exist.
     bp_required = bool(getattr(work_order, 'blast_paint_required', False))
     if bp_required and not repair_done:
         bp_hrs = _blast_paint_hours(work_order)
         if bp_hrs > 0:
+            bp_task_id = f'wo_{wo_id}_BLAST_PAINT'
             tasks.append(Task(
-                id=f'wo_{wo_id}_BLAST_PAINT',
+                id=bp_task_id,
                 car_id=car_id,
                 stage=TaskStage.BLAST_PAINT,
                 resource_type=ResourceType.BLAST_BOOTH,
                 required_capabilities=frozenset({'general', 'blast_paint'}),
                 duration_hours=bp_hrs,
                 dependencies=[f'wo_{wo_id}_MAIN_REPAIR'],
-                earliest_start=repair_earliest if not repair_done else today,
+                earliest_start=repair_earliest,
                 facility_id=facility_id,
                 estimated_revenue=0.0,
                 priority=priority,
@@ -251,6 +259,30 @@ def work_order_to_tasks(
                 days_in_system=days_in,
                 arrival_date=arrival,
                 projected_outbound=proj_out,
+                display_label=car_label,
+            ))
+
+            # MAIN_REPAIR_2: post-paint reassembly / touch-ups.
+            # Hours derived from main repair (15 %, min 4 h) — no dedicated WO field.
+            mr2_hrs = max(4.0, repair_hrs * 0.15)
+            tasks.append(Task(
+                id=f'wo_{wo_id}_MAIN_REPAIR_2',
+                car_id=car_id,
+                stage=TaskStage.MAIN_REPAIR_2,
+                resource_type=ResourceType.SHOP_SPOT,
+                required_capabilities=_car_capabilities(car_type),
+                duration_hours=mr2_hrs,
+                dependencies=[bp_task_id],
+                is_optional=True,
+                earliest_start=repair_earliest,
+                facility_id=facility_id,
+                estimated_revenue=0.0,
+                priority=priority,
+                customer_id=customer_id,
+                days_in_system=days_in,
+                arrival_date=arrival,
+                projected_outbound=proj_out,
+                display_label=car_label,
             ))
 
     return tasks
@@ -313,12 +345,21 @@ def work_order_to_constraints(
     if approved_on and approved_on > today:
         constraints.append(Constraint.approval_required(repair_task_id, approved_on))
 
+    # Committed POD deadline — car must finish no later than this date
+    if getattr(work_order, 'pod_committed', False):
+        committed_pod = getattr(work_order, 'committed_pod_date', None)
+        if committed_pod:
+            constraints.append(Constraint.committed_pod(repair_task_id, committed_pod))
+
     return constraints
 
 
 # ── DB loading (requires Flask app context) ───────────────────────────────────
 
-def load_for_facility(location_id: int) -> Tuple[List[Task], List[Resource], List[Constraint]]:
+def load_for_facility(
+    location_id: int,
+    hours_per_day: float = 8.0,
+) -> Tuple[List[Task], List[Resource], List[Constraint]]:
     """
     Load all active work orders and spots for a facility and build the
     solver inputs.  Must be called inside an active Flask app context.
@@ -350,7 +391,8 @@ def load_for_facility(location_id: int) -> Tuple[List[Task], List[Resource], Lis
 
     for wo in active_wos:
         car = wo.car
-        tasks = work_order_to_tasks(wo, car, facility_id, today)
+        tasks = work_order_to_tasks(wo, car, facility_id, today,
+                                    hours_per_day=hours_per_day)
         all_tasks.extend(tasks)
         all_constraints.extend(work_order_to_constraints(wo, tasks, today))
 

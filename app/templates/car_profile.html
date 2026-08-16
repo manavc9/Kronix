@@ -1012,6 +1012,107 @@
     </div>
   </div>
 
+  <!-- ── POD COMMITMENT ── -->
+  {% if user.role in ('Scheduler', 'Admin') %}
+  <div class="coll-section">
+    <div class="coll-head" onclick="toggleColl('pod-commit-body', 'pod-commit-arrow')">
+      <div class="coll-head-left">
+        <span class="coll-title">POD Commitment</span>
+        {% if wo.pod_committed %}
+          <span class="coll-badge" style="color:var(--green);border-color:rgba(0,230,118,0.3)">
+            Committed {{ wo.committed_pod_date.strftime('%b %d, %Y') }}
+          </span>
+        {% else %}
+          <span class="coll-badge">Not Committed</span>
+        {% endif %}
+      </div>
+      <span class="coll-arrow" id="pod-commit-arrow">›</span>
+    </div>
+    <div class="coll-body" id="pod-commit-body">
+      {% if wo.pod_committed %}
+        <!-- Committed state -->
+        <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:18px">
+          <div>
+            <div style="font-size:10px;color:var(--text-3);margin-bottom:4px">Committed POD</div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:18px;font-weight:600;color:var(--green)">
+              {{ wo.committed_pod_date.strftime('%b %d, %Y') }}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:10px;color:var(--text-3);margin-bottom:4px">Committed by</div>
+            <div style="font-size:12px;color:var(--text)">{{ wo.committed_by }}</div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-4)">
+              {{ wo.committed_at.strftime('%b %d, %Y %H:%M') if wo.committed_at else '' }}
+            </div>
+          </div>
+          {% if wo.commit_reason %}
+          <div style="flex:1;min-width:160px">
+            <div style="font-size:10px;color:var(--text-3);margin-bottom:4px">Reason</div>
+            <div style="font-size:12px;color:var(--text-2)">{{ wo.commit_reason }}</div>
+          </div>
+          {% endif %}
+        </div>
+        {% if not wo.estimate_approved %}
+        <div style="padding:10px 14px;background:rgba(255,152,0,0.06);border:1px solid rgba(255,152,0,0.3);border-radius:var(--radius-sm);font-size:11px;color:var(--orange);margin-bottom:10px">
+          No approval on file — solver will schedule this visit at risk if run before approval is received.
+        </div>
+        {% endif %}
+        <div style="padding:10px 14px;background:rgba(0,230,118,0.05);border:1px solid rgba(0,230,118,0.2);border-radius:var(--radius-sm);font-size:11px;color:var(--green);margin-bottom:16px">
+          This visit is locked to its committed outbound date. The solver schedules around it.
+        </div>
+        {% if not wo.is_closed %}
+        <form method="POST" action="/car/{{ wo.id }}/uncommit-pod" id="uncommit-form" style="display:none">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-group" style="margin-bottom:10px">
+            <label class="form-label">Reason for removing commitment (optional)</label>
+            <textarea class="form-textarea" name="uncommit_reason" rows="2"
+                      placeholder="Customer request, scope change, resource conflict…"></textarea>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="submit" class="btn btn-sm" style="background:rgba(255,82,82,0.12);color:var(--red);border:1px solid rgba(255,82,82,0.3)">Remove Commitment</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('uncommit-form').style.display='none';document.getElementById('uncommit-toggle').style.display=''">Cancel</button>
+          </div>
+        </form>
+        <button id="uncommit-toggle" class="btn btn-ghost btn-sm"
+                onclick="this.style.display='none';document.getElementById('uncommit-form').style.display=''">
+          Remove Commitment
+        </button>
+        {% endif %}
+      {% else %}
+        <!-- Not committed state -->
+        <div style="color:var(--text-3);font-size:12px;margin-bottom:16px">
+          No committed outbound date for this visit. Commit a POD to lock it into the solver schedule.
+        </div>
+        {% if not wo.is_closed %}
+        <form method="POST" action="/car/{{ wo.id }}/commit-pod">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-grid" style="margin-bottom:14px">
+            <div class="form-group">
+              <label class="form-label">Committed Outbound Date</label>
+              <input class="form-input" type="date" name="committed_pod_date" required
+                     value="{{ wo.projected_outbound.strftime('%Y-%m-%d') if wo.projected_outbound else '' }}">
+            </div>
+            <div class="form-group span3">
+              <label class="form-label">Reason (optional)</label>
+              <input class="form-input" type="text" name="commit_reason"
+                     placeholder="Customer confirmed, contract date, regulatory deadline…">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Commit POD</button>
+        </form>
+        {% endif %}
+        {% if wo.uncommitted_by %}
+        <div style="margin-top:14px;padding:8px 12px;background:var(--surface-2);border-radius:var(--radius-sm);font-size:11px;color:var(--text-3)">
+          Previously uncommitted by {{ wo.uncommitted_by }}
+          {% if wo.uncommitted_at %}{{ ' on ' + wo.uncommitted_at.strftime('%b %d') }}{% endif %}
+          {% if wo.uncommit_reason %} — {{ wo.uncommit_reason }}{% endif %}
+        </div>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
   <!-- ── SPOT + VISIT HISTORY ── -->
   <div class="two-col" style="margin-top:16px">
 

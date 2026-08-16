@@ -701,6 +701,7 @@ td.strong, .strong { color: var(--text-primary); font-weight: 500; }
     {% if user.role in ('Scheduler', 'Admin') %}
     <a class="nav-link {% if request.path == '/schedule' %}active{% endif %}" href="/schedule">Schedule</a>
     <a class="nav-link {% if request.path == '/cleaning' %}active{% endif %}" href="/cleaning">Cleaning</a>
+    <a class="nav-link {% if request.path.startswith('/solver') %}active{% endif %}" href="/solver">Solver</a>
     {% endif %}
 
     {% if user.role in ('Scheduler', 'Admin', 'Shop Manager') %}

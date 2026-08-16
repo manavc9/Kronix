@@ -258,3 +258,93 @@ def test_all_spots_belong_to_valid_location(db_session):
     for spot in Spot.query.all():
         assert spot.location_id in loc_ids, \
             f'Spot {spot.name} has invalid location_id {spot.location_id}'
+
+
+# ── 6. Solver proposal page — three-level rollup wiring ──────────────────────
+
+def test_solver_proposal_renders_month_rollup(client, app):
+    """Proposal page must render month sections + grand total, not flat ISO-week groups.
+
+    This test catches the wiring gap where the route passes weeks= to a template
+    that iterates months=, or where the server has not been restarted after edits.
+    """
+    import json
+    from datetime import date
+
+    # Create a proposal with assignments in two different calendar months
+    with app.app_context():
+        from app.models import db, SolverProposal, Location, User
+
+        loc = Location.query.filter_by(name='Thornfield').first()
+        assert loc is not None
+
+        assignments = [
+            {
+                'task_id': 'wo_901_MAIN_REPAIR', 'wo_id': 901,
+                'car_label': 'WIRI 901001', 'car_id': 'car_901',
+                'spot_label': 'SP-01', 'start_date': '2026-08-20',
+                'end_date': '2026-08-28', 'overruns': False,
+                'binding_reason': 'resource_available', 'binding_detail': '',
+                'days_in_shop': 5, 'estimated_revenue': 4000.0,
+                'estimated_hours': 32.0, 'is_committed': False,
+                'committed_pod_date': None, 'has_approval': False,
+                'customer': 'Acme Rail', 'iso_week': 35, 'iso_year': 2026,
+                'wo_status': 'In Repair',
+            },
+            {
+                'task_id': 'wo_902_MAIN_REPAIR', 'wo_id': 902,
+                'car_label': 'WIRI 902002', 'car_id': 'car_902',
+                'spot_label': 'SP-02', 'start_date': '2026-09-10',
+                'end_date': '2026-09-18', 'overruns': False,
+                'binding_reason': 'resource_available', 'binding_detail': '',
+                'days_in_shop': 12, 'estimated_revenue': 6000.0,
+                'estimated_hours': 48.0, 'is_committed': False,
+                'committed_pod_date': None, 'has_approval': False,
+                'customer': 'Acme Rail', 'iso_week': 38, 'iso_year': 2026,
+                'wo_status': 'In Repair',
+            },
+        ]
+
+        proposal = SolverProposal(
+            location_id=loc.id,
+            created_by='pytest',
+            solve_date=date(2026, 8, 14),
+            horizon_days=56,
+            hours_per_day=8.0,
+            status='proposal',
+            inputs_json='{}',
+            assignments_json=json.dumps(assignments),
+            unscheduled_json='[]',
+            scorecard_json='{}',
+        )
+        db.session.add(proposal)
+        db.session.commit()
+        proposal_id = proposal.id
+
+        scheduler = User.query.filter(
+            User.role.in_(['Scheduler', 'Admin'])
+        ).first()
+        assert scheduler is not None
+        user_id = scheduler.id
+
+    with client.session_transaction() as sess:
+        sess['user_id'] = user_id
+
+    resp = client.get(f'/solver/proposal/{proposal_id}')
+    assert resp.status_code == 200
+    html = resp.data.decode()
+
+    # Month-level structure must be present
+    assert 'month-section' in html, (
+        'Expected month-section divs — route may not be calling build_rollup, '
+        'or server has stale in-memory code from before the edits'
+    )
+    assert 'grand-total-bar' in html, 'Expected grand-total-bar at page bottom'
+
+    # Month names from the two assignments must appear
+    assert 'August 2026' in html, 'August month header missing'
+    assert 'September 2026' in html, 'September month header missing'
+
+    # Week date-range labels must appear (new format), not old "Week N / YYYY"
+    assert 'Week of' in html, 'Expected "Week of …" date-range labels'
+    assert 'Week 35 / 2026' not in html, 'Old flat week label must not appear'

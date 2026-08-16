@@ -195,6 +195,17 @@ class WorkOrder(db.Model):
     bp_paint_booth_hrs       = db.Column(db.Float, default=0.0)
     bp_notes                 = db.Column(db.Text)
 
+    # POD commitment — per visit; hard constraint for solver
+    # Lives here (not on Car) so a returning car starts uncommitted.
+    pod_committed       = db.Column(db.Boolean, default=False)
+    committed_pod_date  = db.Column(db.Date, nullable=True)
+    committed_by        = db.Column(db.String(100), nullable=True)
+    committed_at        = db.Column(db.DateTime, nullable=True)
+    commit_reason       = db.Column(db.Text, nullable=True)
+    uncommitted_by      = db.Column(db.String(100), nullable=True)
+    uncommitted_at      = db.Column(db.DateTime, nullable=True)
+    uncommit_reason     = db.Column(db.Text, nullable=True)
+
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at  = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     created_by  = db.Column(db.String(100))
@@ -442,3 +453,31 @@ class GanttMark(db.Model):
 
     spot       = db.relationship('Spot',      backref='gantt_marks', lazy=True)
     work_order = db.relationship('WorkOrder', backref='gantt_marks', lazy=True)
+
+
+# ─────────────────────────────────────────────
+# SOLVER PROPOSALS
+# Snapshot of one solver run.  Never modifies
+# any Car or WorkOrder data — approval is a
+# separate step that writes PODs back.
+# ─────────────────────────────────────────────
+class SolverProposal(db.Model):
+    __tablename__ = 'solver_proposals'
+    id               = db.Column(db.Integer, primary_key=True)
+    location_id      = db.Column(db.Integer, db.ForeignKey('locations.id'), nullable=False)
+    created_at       = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by       = db.Column(db.String(100))
+    solve_date       = db.Column(db.Date)
+    horizon_days     = db.Column(db.Integer, default=56)
+    hours_per_day    = db.Column(db.Float, default=8.0)
+    # 'proposal' | 'approved' | 'superseded'
+    status           = db.Column(db.String(20), default='proposal')
+    inputs_json      = db.Column(db.Text)
+    assignments_json = db.Column(db.Text)
+    unscheduled_json = db.Column(db.Text)
+    scorecard_json   = db.Column(db.Text)
+    is_approved      = db.Column(db.Boolean, default=False)
+    approved_by      = db.Column(db.String(100))
+    approved_at      = db.Column(db.DateTime)
+
+    location = db.relationship('Location', backref='proposals')

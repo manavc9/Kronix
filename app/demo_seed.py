@@ -420,7 +420,8 @@ def _make_activity(wo_id: int, fields: dict) -> list:
 
 
 def _create_car_and_wo(loc, customer, purpose, stage, cleaning_req,
-                       creator, today, used_combos, history=False):
+                       creator, today, used_combos, history=False,
+                       blast_paint=False):
     mark   = random.choice(CAR_MARKS)
     number = _unique_number(mark, used_combos)
 
@@ -441,6 +442,16 @@ def _create_car_and_wo(loc, customer, purpose, stage, cleaning_req,
     est_rev = _rand_rev(purpose)
     est_hrs = _rand_hrs(purpose)
 
+    # Blast & paint hours — only for qualifying WOs when blast_paint=True
+    bp_kwargs: dict = {'blast_paint_required': False}
+    if blast_paint and not is_closed:
+        bp_kwargs = {
+            'blast_paint_required':      True,
+            'bp_blast_hrs':              round(random.uniform(4.0, 12.0), 1),
+            'bp_interior_coating_hrs':   round(random.uniform(4.0, 8.0),  1),
+            'bp_paint_booth_hrs':        round(random.uniform(8.0, 20.0), 1),
+        }
+
     wo = WorkOrder(
         car_id=car.id, location_id=loc.id,
         visit_number=1,
@@ -454,6 +465,7 @@ def _create_car_and_wo(loc, customer, purpose, stage, cleaning_req,
         estimated_hours=est_hrs,
         actual_hours=actual_h,
         created_by=creator, updated_by=creator,
+        **bp_kwargs,
         **fields,
     )
     wo.status    = status
@@ -476,10 +488,12 @@ def _seed_location(loc, customers, stages, creator,
                         'Partial Qualification', 'Reline')
             or random.random() < 0.45
         )
+        # ~15 % of active in-shop WOs get blast & paint (relining, full-qual jobs)
+        blast_paint = random.random() < 0.15
 
         car, wo, fields, status, is_closed, est_rev, est_hrs = _create_car_and_wo(
             loc, customer, purpose, stage, cleaning_req,
-            creator, today, used_combos)
+            creator, today, used_combos, blast_paint=blast_paint)
         cars_n += 1
 
         db.session.add_all(_make_activity(wo.id, fields))

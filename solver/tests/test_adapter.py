@@ -117,6 +117,16 @@ def test_spot_to_resource_cleaning_rack():
     assert r.resource_type == ResourceType.CLEANING_RACK
     assert r.facility_id == 'fac_1'
     assert r.id == 'spot_1'
+    assert r.display_label == 'CL-3'
+
+
+def test_spot_to_resource_blast_booth():
+    s = _spot(9, 'BB-1')
+    r = spot_to_resource(s, 'fac_1')
+    from solver.core.models import ResourceType
+    assert r.resource_type == ResourceType.BLAST_BOOTH
+    assert 'blast_paint' in r.capabilities
+    assert r.display_label == 'BB-1'
 
 
 def test_spots_to_resources_skips_inactive():
@@ -287,3 +297,121 @@ def test_past_approval_no_constraint():
     csts  = work_order_to_constraints(wo, tasks, TODAY)
     appr_csts = [c for c in csts if c.constraint_type == ConstraintType.APPROVAL_REQUIRED]
     assert appr_csts == []
+
+
+# ── display_label ─────────────────────────────────────────────────────────────
+
+def test_task_display_label_is_car_mark_number():
+    wo  = _wo()
+    car = _car(car_mark='KVLX', car_number='183924')
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    for t in tasks:
+        assert t.display_label == 'KVLX 183924'
+
+
+def test_resource_display_label_is_spot_name():
+    s = _spot(4, 'Bay-A-1')
+    r = spot_to_resource(s, 'fac_1')
+    assert r.display_label == 'Bay-A-1'
+
+
+# ── Blast paint + MAIN_REPAIR_2 ───────────────────────────────────────────────
+
+def test_blast_paint_task_requires_blast_booth_resource():
+    wo  = _wo(blast_paint_required=True, bp_blast_hrs=8.0, bp_paint_booth_hrs=4.0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    bp = next(t for t in tasks if t.stage == TaskStage.BLAST_PAINT)
+    assert bp.resource_type == ResourceType.BLAST_BOOTH
+    assert 'blast_paint' in bp.required_capabilities
+
+
+def test_blast_paint_zero_hours_no_task():
+    """If all bp fields are zero the stage is not generated."""
+    wo  = _wo(blast_paint_required=True,
+              bp_blast_hrs=0, bp_interior_coating_hrs=0,
+              bp_lining_touchup_hrs=0, bp_buff_lining_hrs=0,
+              bp_paint_booth_hrs=0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    stages = {t.stage for t in tasks}
+    assert TaskStage.BLAST_PAINT not in stages
+    assert TaskStage.MAIN_REPAIR_2 not in stages
+
+
+def test_main_repair_2_created_after_blast_paint():
+    wo  = _wo(blast_paint_required=True, bp_blast_hrs=8.0, bp_paint_booth_hrs=4.0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    stages = {t.stage for t in tasks}
+    assert TaskStage.MAIN_REPAIR_2 in stages
+
+
+def test_main_repair_2_depends_on_blast_paint():
+    wo  = _wo(blast_paint_required=True, bp_blast_hrs=8.0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    mr2  = next(t for t in tasks if t.stage == TaskStage.MAIN_REPAIR_2)
+    bp   = next(t for t in tasks if t.stage == TaskStage.BLAST_PAINT)
+    assert bp.id in mr2.dependencies
+
+
+def test_main_repair_2_uses_shop_spot():
+    wo  = _wo(blast_paint_required=True, bp_blast_hrs=8.0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    mr2  = next(t for t in tasks if t.stage == TaskStage.MAIN_REPAIR_2)
+    assert mr2.resource_type == ResourceType.SHOP_SPOT
+
+
+def test_main_repair_2_is_optional():
+    wo  = _wo(blast_paint_required=True, bp_blast_hrs=8.0)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    mr2  = next(t for t in tasks if t.stage == TaskStage.MAIN_REPAIR_2)
+    assert mr2.is_optional is True
+
+
+def test_blast_paint_not_required_no_mr2():
+    wo  = _wo(blast_paint_required=False)
+    car = _car()
+    tasks = work_order_to_tasks(wo, car, 'fac_1', TODAY)
+    stages = {t.stage for t in tasks}
+    assert TaskStage.BLAST_PAINT not in stages
+    assert TaskStage.MAIN_REPAIR_2 not in stages
+
+
+# ── Duration formula (Bug 5) ──────────────────────────────────────────────────
+
+def test_duration_halves_when_hours_per_day_doubles():
+    """
+    duration_days = ceil(hours / hours_per_day).
+    40h / 8h = 5d. 40h / 4h = 10d. Factor of 2.
+    """
+    from solver.core.rules_engine import RulesEngine
+    from solver.core.models import Objective, ObjectiveTerm, Resource, ResourceType, Task
+
+    engine = RulesEngine()
+    task = Task(
+        id='t1', car_id='car_1',
+        stage=TaskStage.MAIN_REPAIR,
+        resource_type=ResourceType.SHOP_SPOT,
+        required_capabilities=frozenset({'general'}),
+        duration_hours=40.0,
+        facility_id='fac_1',
+    )
+    resource = Resource('r1', ResourceType.SHOP_SPOT, frozenset({'general'}), 'fac_1')
+    objectives = [Objective(ObjectiveTerm.MINIMIZE_CAR_DAYS)]
+
+    from datetime import date
+    solve_date = date(2026, 8, 12)
+
+    sched8 = engine.solve([task], [resource], [], objectives,
+                          solve_date=solve_date, horizon_days=30, hours_per_day=8.0)
+    sched4 = engine.solve([task], [resource], [], objectives,
+                          solve_date=solve_date, horizon_days=30, hours_per_day=4.0)
+
+    dur8 = (sched8.assignments[0].end_date - sched8.assignments[0].start_date).days
+    dur4 = (sched4.assignments[0].end_date - sched4.assignments[0].start_date).days
+    assert dur8 == 5,  f'Expected 5 days at 8h/day, got {dur8}'
+    assert dur4 == 10, f'Expected 10 days at 4h/day, got {dur4}'

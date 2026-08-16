@@ -420,3 +420,75 @@ def test_material_eta_binding_reason_recorded():
 
     a = sched.assignments[0]
     assert a.metadata['binding_reason'] == 'material_eta'
+
+
+# ── Committed POD deadline enforcement ────────────────────────────────────────
+
+def test_committed_pod_scheduled_before_deadline():
+    """A committed car with a reachable deadline is scheduled; end_date <= pod_date."""
+    # 24 hours = 3 days at 8 h/day.  POD = TODAY + 7. Latest start = TODAY + 4.
+    # Resource is free from TODAY → task should start TODAY and finish TODAY + 3.
+    engine = RulesEngine()
+    task = _repair_task('t1', 'car_1', hours=24.0)
+    pod  = TODAY + timedelta(days=7)
+    cst  = Constraint.committed_pod('t1', pod)
+
+    sched = engine.solve(
+        [task], [_shop_spot('r1')], [cst], _objectives(),
+        solve_date=TODAY, horizon_days=30, hours_per_day=8.0,
+    )
+
+    assert len(sched.assignments) == 1, 'Expected task to be scheduled'
+    a = sched.assignments[0]
+    assert a.end_date <= pod, f'end_date {a.end_date} must not exceed committed POD {pod}'
+
+
+def test_committed_pod_miss_goes_unscheduled():
+    """A committed car whose earliest start makes the deadline unreachable goes to unscheduled.
+
+    Task B: 3 days duration, committed POD = TODAY+4, but earliest_start = TODAY+3.
+    Earliest possible finish = TODAY+3+3 = TODAY+6 > POD → no valid slot exists → unscheduled.
+    """
+    engine = RulesEngine()
+    pod = TODAY + timedelta(days=4)
+
+    # earliest_start TODAY+3: the only possible finish is TODAY+6, which exceeds POD TODAY+4
+    task_b = _repair_task('b', 'car_b', hours=24.0, days_in=1,
+                          earliest=TODAY + timedelta(days=3))
+    cst_b = Constraint.committed_pod('b', pod)
+
+    sched = engine.solve(
+        [task_b], [_shop_spot('r1')], [cst_b], _objectives(),
+        solve_date=TODAY, horizon_days=30, hours_per_day=8.0,
+    )
+
+    assert 'b' not in {a.task_id for a in sched.assignments}, (
+        'Committed task must not be scheduled when every possible finish exceeds its POD'
+    )
+    assert 'b' in sched.unscheduled_task_ids, 'Infeasible committed task must appear in unscheduled'
+
+
+def test_committed_pod_urgency_wins_over_aging():
+    """A committed car near its deadline beats a higher-aging uncommitted car for priority.
+
+    With only one spot, the committed car (3 days, POD = TODAY+4) must be scheduled
+    before the older uncommitted car (5 days, 80 days in system).
+    """
+    engine = RulesEngine()
+    pod = TODAY + timedelta(days=4)
+
+    task_old = _repair_task('old', 'car_old', hours=40.0, days_in=80)   # high aging
+    task_pod = _repair_task('pod', 'car_pod', hours=24.0, days_in=2)    # near deadline
+    cst_pod  = Constraint.committed_pod('pod', pod)
+
+    sched = engine.solve(
+        [task_old, task_pod], [_shop_spot('r1')], [cst_pod], _objectives(),
+        solve_date=TODAY, horizon_days=30, hours_per_day=8.0,
+    )
+
+    asgns = {a.task_id: a for a in sched.assignments}
+    assert 'pod' in asgns, 'Committed car must be scheduled'
+    assert 'pod' in asgns and 'old' in asgns, 'Both tasks should be scheduled'
+    assert asgns['pod'].start_date < asgns['old'].start_date, (
+        'Committed car (near POD) must be scheduled before high-aging uncommitted car'
+    )

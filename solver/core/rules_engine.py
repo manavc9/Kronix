@@ -141,6 +141,7 @@ class RulesEngine(Engine):
             ready = self._ready_pool(
                 resource, event_date,
                 unscheduled, task_map, completed, constraint_idx,
+                hours_per_day,
             )
 
             if not ready:
@@ -148,7 +149,7 @@ class RulesEngine(Engine):
                 nxt = self._next_possible_date(
                     resource, event_date + timedelta(days=_MAX_IDLE_ADVANCE),
                     unscheduled, task_map, completed, constraint_idx,
-                    horizon_end,
+                    horizon_end, hours_per_day,
                 )
                 if nxt and nxt <= horizon_end and (nxt, resource_id) not in visited:
                     heapq.heappush(heap, (nxt, _tb, resource_id))
@@ -178,7 +179,7 @@ class RulesEngine(Engine):
                 },
             ))
 
-            completed[best.id]        = end_dt
+            completed[best.id]            = end_dt
             resource_free_at[resource_id] = end_dt
             unscheduled.discard(best.id)
 
@@ -186,6 +187,25 @@ class RulesEngine(Engine):
             if end_dt <= horizon_end and (end_dt, resource_id) not in visited:
                 heapq.heappush(heap, (end_dt, _tb, resource_id))
                 _tb += 1
+
+            # ── Wake up resources for tasks newly unblocked by this completion ─
+            # Without this, a resource that found no ready tasks on its first
+            # check (e.g. a BLAST_BOOTH waiting for MAIN_REPAIR to finish) is
+            # never revisited even after the dependency is satisfied.
+            for tid in list(unscheduled):
+                t = task_map[tid]
+                if best.id not in t.dependencies:
+                    continue   # not a downstream task of what just completed
+                new_earliest = self._compute_earliest(t, completed, constraint_idx)
+                if new_earliest is None:
+                    continue   # still has other unsatisfied dependencies
+                wake = max(new_earliest, end_dt)
+                if wake > horizon_end:
+                    continue
+                for r in resources:
+                    if r.can_serve(t) and (wake, r.id) not in visited:
+                        heapq.heappush(heap, (wake, _tb, r.id))
+                        _tb += 1
 
         return Schedule(
             assignments=assignments,
@@ -204,6 +224,7 @@ class RulesEngine(Engine):
         task_map: Dict[str, Task],
         completed: Dict[str, date],
         constraint_idx: Dict[str, List[Constraint]],
+        hours_per_day: float,
     ) -> List[Task]:
         """Return tasks eligible to start on this resource on this date."""
         ready = []
@@ -216,8 +237,26 @@ class RulesEngine(Engine):
                 continue   # dependency not yet scheduled
             if earliest > on_date:
                 continue   # gate not yet cleared
+            if self._misses_committed_pod(task, on_date, constraint_idx, hours_per_day):
+                continue   # starting here would breach committed deadline
             ready.append(task)
         return ready
+
+    def _misses_committed_pod(
+        self,
+        task: Task,
+        start_date: date,
+        constraint_idx: Dict[str, List[Constraint]],
+        hours_per_day: float,
+    ) -> bool:
+        """True if scheduling task to start on start_date would finish after its committed POD."""
+        for c in constraint_idx.get(task.id, []):
+            if c.constraint_type == ConstraintType.COMMITTED_POD:
+                pod_date = c.parameters.get('pod_date')
+                if pod_date:
+                    end_date = start_date + timedelta(days=self._duration_days(task, hours_per_day))
+                    return end_date > pod_date
+        return False
 
     def _compute_earliest(
         self,
@@ -254,6 +293,7 @@ class RulesEngine(Engine):
         completed: Dict[str, date],
         constraint_idx: Dict[str, List[Constraint]],
         horizon_end: date,
+        hours_per_day: float,
     ) -> Optional[date]:
         """
         Find the earliest date on which at least one unscheduled task
@@ -268,10 +308,13 @@ class RulesEngine(Engine):
                 and task.required_capabilities.issubset(resource.capabilities)
             ):
                 continue
-            # Only consider tasks whose dependencies are all scheduled
             earliest = self._compute_earliest(task, completed, constraint_idx)
-            if earliest is not None:
-                candidates.append(max(earliest, from_date))
+            if earliest is None:
+                continue
+            candidate_start = max(earliest, from_date)
+            if self._misses_committed_pod(task, candidate_start, constraint_idx, hours_per_day):
+                continue   # no future date in this direction will help
+            candidates.append(candidate_start)
 
         return min(candidates) if candidates else None
 
@@ -305,6 +348,16 @@ class RulesEngine(Engine):
             remaining = (task.projected_outbound - on_date).days
             if remaining < 45:
                 pod_urgency = (45 - remaining) * 2.5
+
+        # Committed POD adds a stronger urgency on top (5× multiplier, 60-day window)
+        for c in constraint_idx.get(task.id, []):
+            if c.constraint_type == ConstraintType.COMMITTED_POD:
+                pod_date = c.parameters.get('pod_date')
+                if pod_date:
+                    remaining = (pod_date - on_date).days
+                    if remaining < 60:
+                        pod_urgency += max(0.0, (60 - remaining) * 5.0)
+                break
 
         # 3. Priority modifier (priority 1 → 30, 2 → 20, 3 → 10)
         priority_component = (4 - task.priority) * 10.0

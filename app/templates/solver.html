@@ -1,0 +1,262 @@
+{% extends 'base.html' %}
+{% block title %}Kronix — Solver{% endblock %}
+
+{% block extra_head %}
+<style>
+.solver-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  margin-bottom: 24px;
+  position: relative;
+  overflow: hidden;
+}
+.solver-hero::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--kronos, #2563eb), var(--accent));
+}
+.solver-hero-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.solver-hero-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.55;
+  max-width: 640px;
+}
+
+.run-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  margin-bottom: 24px;
+}
+.run-card-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.solver-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+@media (max-width: 900px) {
+  .solver-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  background: var(--accent);
+  color: #000;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.run-btn:hover { opacity: 0.88; }
+.run-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.proposal-list { display: flex; flex-direction: column; gap: 8px; }
+.proposal-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s;
+}
+.proposal-item:hover { border-color: var(--accent); text-decoration: none; }
+.proposal-facility {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 90px;
+}
+.proposal-meta { font-size: 11px; color: var(--text-3); flex: 1; }
+.proposal-meta strong { color: var(--text-2); font-weight: 500; }
+.proposal-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+}
+.proposal-badge.proposal { color: var(--amber); border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.07); }
+.proposal-badge.approved { color: var(--green); border-color: rgba(0,230,118,0.35); background: rgba(0,230,118,0.07); }
+
+.notice-box {
+  padding: 12px 16px;
+  background: rgba(37,99,235,0.06);
+  border: 1px solid rgba(37,99,235,0.25);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+  margin-bottom: 20px;
+}
+.notice-box strong { color: var(--accent); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page" style="max-width:1080px">
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-wrap">
+      {% for category, message in messages %}
+      <div class="flash flash-{{ category }}">{{ message }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  <div class="solver-hero">
+    <div class="solver-hero-title">Phase 1 Scheduling Solver</div>
+    <div class="solver-hero-sub">
+      Generates a proposed repair schedule for the selected facility. No car data is changed
+      until you explicitly approve a proposal. Committed POD dates are treated as hard constraints
+      and scheduled around.
+    </div>
+  </div>
+
+  <div class="run-card">
+    <div class="run-card-title">Run Parameters</div>
+
+    <div class="notice-box">
+      <strong>Read-only proposal.</strong> Running the solver does not modify any car records,
+      POD dates, or work order data. The output is held as a proposed schedule and only takes
+      effect when you click Approve.
+    </div>
+
+    <form method="POST" action="/solver/run" id="solver-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="solver-grid">
+        <div class="form-group">
+          <label class="form-label">Facility</label>
+          <select class="form-select" name="location_id" id="loc-select">
+            {% for loc in locations %}
+            <option value="{{ loc.id }}" {% if loc.id == default_loc %}selected{% endif %}>
+              {{ loc.name }}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Solve Date</label>
+          <input class="form-input" type="date" name="solve_date"
+                 value="{{ today.strftime('%Y-%m-%d') if today is defined else '' }}"
+                 id="solve-date-input">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Horizon (days)</label>
+          <input class="form-input" type="number" name="horizon_days"
+                 value="56" min="7" max="365" step="1">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Shop hours / day</label>
+          <input class="form-input" type="number" name="hours_per_day"
+                 value="8" min="0.5" max="24" step="0.5">
+        </div>
+      </div>
+
+      <button type="submit" class="run-btn" id="run-btn">
+        <span id="run-icon">&#9654;</span>
+        <span id="run-label">Run Solver</span>
+      </button>
+    </form>
+  </div>
+
+  <!-- Recent proposals -->
+  {% if recent_proposals %}
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Recent Proposals</span>
+      <span style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-4)">{{ recent_proposals | length }}</span>
+    </div>
+    <div class="card-body">
+      <div class="proposal-list">
+        {% for p in recent_proposals %}
+        <a class="proposal-item" href="/solver/proposal/{{ p.id }}">
+          <div class="proposal-facility">{{ p.location.name }}</div>
+          <div class="proposal-meta">
+            <strong>{{ p.solve_date.strftime('%b %d, %Y') if p.solve_date else '?' }}</strong>
+            &nbsp;·&nbsp; {{ p.horizon_days }}d horizon
+            &nbsp;·&nbsp; {{ p.hours_per_day }}h/day
+            &nbsp;·&nbsp; by {{ p.created_by }}
+            &nbsp;·&nbsp; <span style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-4)">{{ p.created_at.strftime('%b %d %H:%M') }}</span>
+          </div>
+          <span class="proposal-badge {{ p.status }}">{{ p.status }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="card">
+    <div class="card-body">
+      <div class="empty">No proposals yet — run the solver above to generate one.</div>
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Default solve date to today
+(function() {
+  var inp = document.getElementById('solve-date-input');
+  if (inp && !inp.value) {
+    var d = new Date();
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    inp.value = d.getFullYear() + '-' + mm + '-' + dd;
+  }
+})();
+
+document.getElementById('solver-form').addEventListener('submit', function() {
+  var btn   = document.getElementById('run-btn');
+  var label = document.getElementById('run-label');
+  var icon  = document.getElementById('run-icon');
+  btn.disabled = true;
+  label.textContent = 'Solving…';
+  icon.textContent  = '⏳';
+});
+</script>
+{% endblock %}

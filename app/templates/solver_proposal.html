@@ -1,0 +1,671 @@
+{% extends 'base.html' %}
+{% block title %}Kronix — Proposal #{{ proposal.id }}{% endblock %}
+
+{% block extra_head %}
+<style>
+/* ── PROPOSAL HEADER ── */
+.proposal-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 28px;
+  margin-bottom: 20px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.proposal-hero::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--kronos, #2563eb), var(--accent));
+}
+.proposal-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.proposal-sub {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.proposal-status-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(245,158,11,0.4);
+  background: rgba(245,158,11,0.08);
+  color: var(--amber);
+  flex-shrink: 0;
+}
+.proposal-notice {
+  flex: 1;
+  padding: 10px 14px;
+  background: rgba(37,99,235,0.06);
+  border: 1px solid rgba(37,99,235,0.2);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  color: var(--text-2);
+  line-height: 1.5;
+  min-width: 260px;
+}
+.proposal-notice strong { color: var(--accent); }
+
+/* ── STAT PILLS ROW ── */
+.stat-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.stat-pill-lg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.stat-pill-lg .s-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-4);
+}
+.stat-pill-lg .s-value {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 20px;
+  font-weight: 600;
+}
+.s-green  { color: var(--green); }
+.s-amber  { color: var(--amber); }
+.s-red    { color: var(--red); }
+.s-accent { color: var(--accent); }
+.s-text   { color: var(--text); }
+
+/* ── MONTH SECTIONS ── */
+.month-section {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-bottom: 24px;
+}
+.month-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--border);
+  flex-wrap: wrap;
+}
+.month-bar-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+.month-partial-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(245,158,11,0.1);
+  border: 1px solid rgba(245,158,11,0.3);
+  color: var(--amber);
+}
+.month-partial-detail {
+  font-size: 10px;
+  color: var(--text-4);
+  font-family: 'IBM Plex Mono', monospace;
+}
+.month-bar-stats {
+  margin-left: auto;
+  display: flex;
+  gap: 18px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.month-bar-stats span {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-2);
+}
+
+/* ── WEEK SEPARATOR WITHIN A MONTH ── */
+.week-inner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 18px;
+  background: rgba(37,99,235,0.04);
+  border-bottom: 1px solid rgba(37,99,235,0.15);
+  gap: 12px;
+}
+.week-inner-header.not-first {
+  border-top: 1px solid var(--border);
+}
+.week-inner-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.week-inner-meta {
+  font-size: 11px;
+  color: var(--text-3);
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.week-inner-meta span {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-2);
+}
+
+/* ── SCHEDULE TABLE ── */
+.sched-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.sched-table th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-4);
+  background: var(--surface);
+  padding: 7px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.sched-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-sub);
+  vertical-align: middle;
+}
+.sched-table tr:last-child td { border-bottom: none; }
+.sched-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+.car-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lock-icon {
+  font-size: 11px;
+  color: var(--green);
+  flex-shrink: 0;
+}
+.overrun-tag {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255,82,82,0.1);
+  color: var(--red);
+  border: 1px solid rgba(255,82,82,0.3);
+}
+.date-cell {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.committed-pod-cell {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--green);
+}
+.reason-cell {
+  font-size: 11px;
+  color: var(--text-3);
+  max-width: 220px;
+}
+
+/* ── MONTH TOTAL FOOTER ── */
+.month-total-bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 9px 18px;
+  background: var(--surface);
+  border-top: 2px solid var(--border);
+  flex-wrap: wrap;
+}
+.month-total-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-4);
+  margin-right: auto;
+}
+.month-total-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.month-total-item .mtl {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-4);
+}
+.month-total-item .mtv {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* ── GRAND TOTAL BAR ── */
+.grand-total-bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 14px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  position: relative;
+  overflow: hidden;
+}
+.grand-total-bar::before {
+  content: '';
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent);
+  opacity: 0.5;
+}
+.grand-total-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+  margin-right: auto;
+}
+.grand-total-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.grand-total-item .gtl {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-4);
+}
+.grand-total-item .gtv {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* ── UNSCHEDULED ── */
+.unsched-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.unsched-table th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-4);
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.unsched-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-sub);
+  color: var(--text-2);
+}
+.unsched-table tr:last-child td { border-bottom: none; }
+.unsched-committed-flag {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255,82,82,0.1);
+  color: var(--red);
+  border: 1px solid rgba(255,82,82,0.3);
+}
+
+/* ── EMPTY STATE ── */
+.no-schedule {
+  padding: 32px;
+  text-align: center;
+  color: var(--text-4);
+  font-size: 13px;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page" style="max-width:1200px">
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-wrap">
+      {% for category, message in messages %}
+      <div class="flash flash-{{ category }}">{{ message }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  <!-- Breadcrumb -->
+  <div style="font-size:12px;color:var(--text-3);margin-bottom:16px;display:flex;align-items:center;gap:6px">
+    <a href="/solver" style="color:var(--accent)">Solver</a>
+    <span style="color:var(--text-4)">›</span>
+    <span>Proposal #{{ proposal.id }}</span>
+  </div>
+
+  <!-- ── PROPOSAL HEADER ── -->
+  <div class="proposal-hero">
+    <div style="flex:1;min-width:200px">
+      <div class="proposal-title">{{ proposal.location.name }} — {{ proposal.solve_date.strftime('%b %d, %Y') if proposal.solve_date else '' }}</div>
+      <div class="proposal-sub">
+        {{ proposal.horizon_days }}d horizon &nbsp;·&nbsp;
+        {{ proposal.hours_per_day }}h/day &nbsp;·&nbsp;
+        created by {{ proposal.created_by }} on {{ proposal.created_at.strftime('%b %d, %Y %H:%M') }}
+      </div>
+    </div>
+    <div class="proposal-notice">
+      <strong>Proposal only.</strong> No car data has been changed. Committed POD dates
+      are shown with a lock icon and were treated as hard constraints by the solver.
+    </div>
+    <span class="proposal-status-badge">{{ proposal.status }}</span>
+  </div>
+
+  <!-- ── STAT PILLS ── -->
+  <div class="stat-row">
+    <div class="stat-pill-lg">
+      <div class="s-label">Scheduled</div>
+      <div class="s-value s-green">{{ total_assignments }}</div>
+    </div>
+    <div class="stat-pill-lg">
+      <div class="s-label">Unscheduled</div>
+      <div class="s-value {% if unscheduled | length > 0 %}s-amber{% else %}s-text{% endif %}">{{ unscheduled | length }}</div>
+    </div>
+    {% if committed_unscheduled %}
+    <div class="stat-pill-lg">
+      <div class="s-label">Committed — No Slot</div>
+      <div class="s-value s-red">{{ committed_unscheduled | length }}</div>
+    </div>
+    {% endif %}
+    {% if early_completions > 0 %}
+    <div class="stat-pill-lg">
+      <div class="s-label">Early Completions</div>
+      <div class="s-value s-green">{{ early_completions }}</div>
+    </div>
+    {% endif %}
+    <div class="stat-pill-lg">
+      <div class="s-label">Total Revenue</div>
+      <div class="s-value s-accent">${{ '{:,.0f}'.format(scorecard.get('total_scheduled_revenue', 0)) }}</div>
+    </div>
+    <div class="stat-pill-lg">
+      <div class="s-label">Median TAT</div>
+      <div class="s-value s-text">{{ '%.0f' | format(scorecard.get('median_tat_days', 0)) }}d</div>
+    </div>
+    <div class="stat-pill-lg">
+      <div class="s-label">&gt;60d Cars</div>
+      <div class="s-value {% if scorecard.get('cars_exceeding_60_days', 0) > 0 %}s-red{% else %}s-text{% endif %}">
+        {{ scorecard.get('cars_exceeding_60_days', 0) }}
+      </div>
+    </div>
+  </div>
+
+  {% if early_completions > 0 %}
+  <div style="padding:10px 14px;background:rgba(34,197,94,0.06);border:1px solid rgba(34,197,94,0.22);border-radius:var(--radius-sm);font-size:12px;color:var(--green);margin-bottom:16px">
+    {{ early_completions }} car{{ 's' if early_completions != 1 else '' }} projected to complete ahead of committed POD — revenue can be recognised earlier.
+  </div>
+  {% endif %}
+
+  <!-- Committed-unscheduled warning -->
+  {% if committed_unscheduled %}
+  <div style="padding:12px 16px;background:rgba(255,82,82,0.07);border:1px solid rgba(255,82,82,0.3);border-radius:var(--radius-sm);font-size:12px;color:var(--red);margin-bottom:20px">
+    <strong>Warning:</strong> {{ committed_unscheduled | length }} committed car{{ 's' if committed_unscheduled | length != 1 else '' }}
+    could not be scheduled within the horizon.
+    Consider extending the horizon or reviewing committed dates.
+  </div>
+  {% endif %}
+
+  <!-- ── MONTH SECTIONS (3-level rollup) ── -->
+  {% if months %}
+
+    {% for month in months %}
+    <div class="month-section">
+
+      <!-- Month header -->
+      <div class="month-bar">
+        <span class="month-bar-title">{{ month.title }}</span>
+        {% if month.partial_note %}
+        <span class="month-partial-badge">partial</span>
+        <span class="month-partial-detail">{{ month.partial_note }}</span>
+        {% endif %}
+        <div class="month-bar-stats">
+          <span>{{ month.car_count }} car{{ 's' if month.car_count != 1 }}</span>
+          <span>${{ '{:,.0f}'.format(month.revenue) }}</span>
+          <span>{{ '{:,.0f}'.format(month.hours) }}h</span>
+        </div>
+      </div>
+
+      <!-- Week groups -->
+      {% for week in month.weeks %}
+      <div class="week-inner-header{% if not loop.first %} not-first{% endif %}">
+        <span class="week-inner-label">{{ week.label }}</span>
+        <div class="week-inner-meta">
+          <span>{{ week.car_count }} car{{ 's' if week.car_count != 1 }}</span>
+          <span>${{ '{:,.0f}'.format(week.revenue) }}</span>
+          <span>{{ '{:,.0f}'.format(week.hours) }}h</span>
+          {% if week.committed_count > 0 %}
+          <span style="color:var(--green)">{{ week.committed_count }} locked</span>
+          {% endif %}
+        </div>
+      </div>
+      <table class="sched-table">
+        <thead>
+          <tr>
+            <th>Car</th>
+            <th>Customer</th>
+            <th>Status</th>
+            <th>Days</th>
+            <th>Spot</th>
+            <th>Start</th>
+            <th>End (POD)</th>
+            <th>Committed POD</th>
+            <th>Binding reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in week.rows %}
+          {% set early = row.is_committed and row.committed_pod_date and row.end_date < row.committed_pod_date %}
+          <tr>
+            <td>
+              <div class="car-cell">
+                {% if row.is_committed %}<span class="lock-icon" title="POD committed">&#128274;</span>{% endif %}
+                {{ row.car_label }}
+              </div>
+              {% if row.is_committed and not row.has_approval %}
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--orange);margin-top:2px"
+                   title="Scheduled without customer approval on file">at risk — approval pending</div>
+              {% elif early %}
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--green);margin-top:2px"
+                   title="Projected to complete before committed POD">early completion</div>
+              {% endif %}
+            </td>
+            <td style="font-size:11px;color:var(--text-2)">{{ row.customer or '—' }}</td>
+            <td>
+              {% set st = row.wo_status %}
+              {% if st in ('In Repair', 'Repair Complete') %}
+                <span class="badge badge-blue" style="font-size:10px">{{ st }}</span>
+              {% elif st in ('Waiting Material', 'Waiting Approval') %}
+                <span class="badge badge-amber" style="font-size:10px">{{ st }}</span>
+              {% else %}
+                <span class="badge badge-gray" style="font-size:10px">{{ st }}</span>
+              {% endif %}
+            </td>
+            <td class="date-cell">{{ row.days_in_shop }}d</td>
+            <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--yellow)">{{ row.spot_label }}</td>
+            <td class="date-cell">{{ row.start_date }}</td>
+            <td class="date-cell">
+              {{ row.end_date }}
+              {% if row.overruns %}<span class="overrun-tag">overrun</span>{% endif %}
+            </td>
+            <td class="committed-pod-cell">
+              {% if row.committed_pod_date %}{{ row.committed_pod_date }}{% else %}<span style="color:var(--text-4)">—</span>{% endif %}
+            </td>
+            <td class="reason-cell">
+              {% set br = row.binding_reason %}
+              {% set bd = row.binding_detail %}
+              {% if br == 'dependency' %}
+                {% if 'CLEANING' in bd %}
+                  After cleaning
+                {% elif 'MAIN_REPAIR' in bd %}
+                  Dependency
+                {% else %}
+                  {{ bd or br }}
+                {% endif %}
+              {% elif br == 'material_eta' %}
+                {{ bd or 'Material ETA' }}
+              {% elif br == 'approval_pending' %}
+                Approval pending
+              {% elif br == 'pinned' %}
+                <span style="color:var(--green)">Committed (pinned)</span>
+              {% else %}
+                Resource available
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endfor %}{# end week loop #}
+
+      <!-- Month total footer -->
+      <div class="month-total-bar">
+        <span class="month-total-label">{{ month.title }} total</span>
+        <div class="month-total-item">
+          <span class="mtl">Cars</span>
+          <span class="mtv">{{ month.car_count }}</span>
+        </div>
+        <div class="month-total-item">
+          <span class="mtl">Revenue</span>
+          <span class="mtv">${{ '{:,.0f}'.format(month.revenue) }}</span>
+        </div>
+        <div class="month-total-item">
+          <span class="mtl">Hours</span>
+          <span class="mtv">{{ '{:,.0f}'.format(month.hours) }}</span>
+        </div>
+      </div>
+
+    </div>{# end month-section #}
+    {% endfor %}{# end month loop #}
+
+    <!-- Grand total -->
+    <div class="grand-total-bar">
+      <span class="grand-total-title">Grand total &mdash; {{ proposal.horizon_days }}d horizon</span>
+      <div class="grand-total-item">
+        <span class="gtl">Cars</span>
+        <span class="gtv">{{ grand_total.cars }}</span>
+      </div>
+      <div class="grand-total-item">
+        <span class="gtl">Revenue</span>
+        <span class="gtv">${{ '{:,.0f}'.format(grand_total.revenue) }}</span>
+      </div>
+      <div class="grand-total-item">
+        <span class="gtl">Hours</span>
+        <span class="gtv">{{ '{:,.0f}'.format(grand_total.hours) }}</span>
+      </div>
+    </div>
+
+  {% else %}
+  <div class="card">
+    <div class="no-schedule">No MAIN_REPAIR tasks were scheduled in this horizon.</div>
+  </div>
+  {% endif %}
+
+  <!-- ── UNSCHEDULED ── -->
+  {% if unscheduled %}
+  <div class="card" style="margin-top:4px">
+    <div class="card-head">
+      <span class="card-title">Unscheduled</span>
+      <span style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-4)">{{ unscheduled | length }}</span>
+    </div>
+    <div class="card-body" style="padding:0">
+      <table class="unsched-table">
+        <thead>
+          <tr>
+            <th>Car</th>
+            <th>Status</th>
+            <th>Days</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in unscheduled %}
+          <tr>
+            <td>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;color:var(--text)">
+                {{ row.car_label }}
+              </span>
+              {% if row.is_committed %}
+              <span class="unsched-committed-flag">committed</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge badge-gray" style="font-size:10px">{{ row.wo_status }}</span>
+            </td>
+            <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-3)">{{ row.days_in_shop }}d</td>
+            <td style="font-size:11px;color:var(--text-3)">{{ row.reason }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <div style="margin-top:20px;margin-bottom:40px">
+    <a href="/solver" class="btn btn-ghost">Back to Solver</a>
+  </div>
+
+</div>
+{% endblock %}

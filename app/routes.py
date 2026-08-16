@@ -1,7 +1,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, session, jsonify, flash
 from .models import db, Location, Spot, YardTrack, Customer, User, Car, WorkOrder, \
                     SpotAssignment, YardCar, CleaningEntry, ScheduleEntry, Comment, ActivityLog, \
-                    MonthlyTarget, GanttMark
+                    MonthlyTarget, GanttMark, SolverProposal
 from datetime import datetime, date, timedelta
 from collections import OrderedDict, defaultdict
 import calendar
@@ -3363,3 +3363,295 @@ def _parse_date(value):
         return datetime.strptime(value.strip(), '%Y-%m-%d').date()
     except ValueError:
         return None
+
+
+# ─────────────────────────────────────────────
+# POD COMMITMENT
+# ─────────────────────────────────────────────
+
+@main.route('/car/<int:wo_id>/commit-pod', methods=['POST'])
+def commit_pod(wo_id):
+    if 'user_id' not in session:
+        return redirect(url_for('main.login'))
+    user = get_current_user()
+    if user.role not in ('Scheduler', 'Admin'):
+        flash('Permission denied.', 'error')
+        return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+    wo = WorkOrder.query.get_or_404(wo_id)
+
+    pod_date_str   = request.form.get('committed_pod_date', '').strip()
+    commit_reason  = request.form.get('commit_reason', '').strip()
+
+    if not pod_date_str:
+        flash('A POD date is required to commit.', 'error')
+        return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+    pod_date = _parse_date(pod_date_str)
+    if pod_date is None:
+        flash('Invalid date format.', 'error')
+        return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+    wo.pod_committed      = True
+    wo.committed_pod_date = pod_date
+    wo.committed_by       = user.name
+    wo.committed_at       = datetime.utcnow()
+    wo.commit_reason      = commit_reason or None
+    wo.uncommitted_by     = None
+    wo.uncommitted_at     = None
+    wo.uncommit_reason    = None
+
+    db.session.commit()
+    log_activity(wo_id, user.name, user.role, 'Committed POD',
+                 'committed_pod_date', None, pod_date_str)
+    flash(f'POD committed to {pod_date.strftime("%b %d, %Y")}.', 'success')
+    return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+
+@main.route('/car/<int:wo_id>/uncommit-pod', methods=['POST'])
+def uncommit_pod(wo_id):
+    if 'user_id' not in session:
+        return redirect(url_for('main.login'))
+    user = get_current_user()
+    if user.role not in ('Scheduler', 'Admin'):
+        flash('Permission denied.', 'error')
+        return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+    wo = WorkOrder.query.get_or_404(wo_id)
+
+    uncommit_reason = request.form.get('uncommit_reason', '').strip()
+    old_date        = wo.committed_pod_date.isoformat() if wo.committed_pod_date else None
+
+    wo.pod_committed   = False
+    wo.uncommitted_by  = user.name
+    wo.uncommitted_at  = datetime.utcnow()
+    wo.uncommit_reason = uncommit_reason or None
+
+    db.session.commit()
+    log_activity(wo_id, user.name, user.role, 'Uncommitted POD',
+                 'committed_pod_date', old_date, None)
+    flash('POD commitment removed.', 'success')
+    return redirect(url_for('main.car_profile', wo_id=wo_id))
+
+
+# ─────────────────────────────────────────────
+# SOLVER  (read-only proposal — no POD writes)
+# ─────────────────────────────────────────────
+
+@main.route('/solver')
+def solver():
+    if 'user_id' not in session:
+        return redirect(url_for('main.login'))
+    user = get_current_user()
+    if user.role not in ('Scheduler', 'Admin'):
+        flash('Access restricted to Schedulers and Admins.', 'error')
+        return redirect(url_for('main.dashboard'))
+
+    locations = Location.query.order_by(Location.name).all()
+    default_loc = user.location_id or (locations[0].id if locations else None)
+
+    recent = (SolverProposal.query
+              .order_by(SolverProposal.created_at.desc())
+              .limit(8).all())
+
+    return render_template('solver.html',
+                           user=user,
+                           locations=locations,
+                           default_loc=default_loc,
+                           recent_proposals=recent)
+
+
+@main.route('/solver/run', methods=['POST'])
+def solver_run():
+    if 'user_id' not in session:
+        return redirect(url_for('main.login'))
+    user = get_current_user()
+    if user.role not in ('Scheduler', 'Admin'):
+        flash('Access restricted.', 'error')
+        return redirect(url_for('main.dashboard'))
+
+    import json as _json
+    from solver.adapters.kronix_adapter import load_for_facility
+    from solver.core.models import Objective, ObjectiveTerm, TaskStage
+    from solver.core.rules_engine import RulesEngine
+    from solver.core.scorecard import compute_scorecard
+
+    location_id    = int(request.form.get('location_id') or 0)
+    horizon_days   = max(1, int(request.form.get('horizon_days') or 56))
+    hours_per_day  = max(0.5, float(request.form.get('hours_per_day') or 8.0))
+    solve_date_str = request.form.get('solve_date', '').strip()
+    solve_date     = _parse_date(solve_date_str) or date.today()
+
+    if not Location.query.get(location_id):
+        flash('Invalid facility.', 'error')
+        return redirect(url_for('main.solver'))
+
+    tasks, resources, constraints = load_for_facility(
+        location_id, hours_per_day=hours_per_day)
+    objectives = [Objective(ObjectiveTerm.MINIMIZE_CAR_DAYS)]
+
+    sched = RulesEngine().solve(
+        tasks, resources, constraints, objectives,
+        solve_date=solve_date,
+        horizon_days=horizon_days,
+        hours_per_day=hours_per_day,
+    )
+
+    sc          = compute_scorecard(sched, tasks)
+    task_map    = {t.id: t for t in tasks}
+    res_map     = {r.id: r for r in resources}
+    const_map   = defaultdict(list)
+    for c in constraints:
+        const_map[c.task_id].append(c)
+
+    # Build enriched assignment rows (MAIN_REPAIR only)
+    enriched = []
+    for a in sched.assignments:
+        t = task_map.get(a.task_id)
+        if t is None or t.stage.name != 'MAIN_REPAIR':
+            continue
+        try:
+            wo_id = int(a.task_id.split('_')[1])
+        except (IndexError, ValueError):
+            continue
+        wo = WorkOrder.query.get(wo_id)
+        if wo is None:
+            continue
+        car     = wo.car
+        res_obj = res_map.get(a.resource_id)
+        spot_lbl = (res_obj.display_label or res_obj.id) if res_obj else a.resource_id
+        end_date = a.end_date
+        iso_year, iso_week, _ = end_date.isocalendar()
+        enriched.append({
+            'task_id':            a.task_id,
+            'wo_id':              wo_id,
+            'car_label':          t.display_label or car.full_id,
+            'spot_label':         spot_lbl,
+            'start_date':         a.start_date.isoformat(),
+            'end_date':           end_date.isoformat(),
+            'binding_reason':     a.metadata.get('binding_reason', ''),
+            'binding_detail':     a.metadata.get('binding_detail', ''),
+            'wo_status':          wo.status,
+            'days_in_shop':       t.days_in_system,
+            'estimated_revenue':  t.estimated_revenue,
+            'estimated_hours':    t.duration_hours,
+            'is_committed':       bool(wo.pod_committed),
+            'committed_pod_date': wo.committed_pod_date.isoformat() if wo.committed_pod_date else None,
+            'has_approval':       bool(wo.estimate_approved),
+            'customer':           car.customer.name if car.customer else '',
+            'iso_week':           iso_week,
+            'iso_year':           iso_year,
+            'overruns':           end_date > sched.horizon_end,
+        })
+
+    # Unscheduled MAIN_REPAIR tasks
+    unscheduled_rows = []
+    for tid in sched.unscheduled_task_ids:
+        t = task_map.get(tid)
+        if t is None or t.stage.name != 'MAIN_REPAIR':
+            continue
+        try:
+            wo_id = int(tid.split('_')[1])
+        except (IndexError, ValueError):
+            continue
+        wo = WorkOrder.query.get(wo_id)
+        if wo is None:
+            continue
+        car    = wo.car
+        reason = 'No available resource slot within horizon'
+        for c in const_map.get(tid, []):
+            if c.constraint_type.name == 'MATERIAL_ETA':
+                eta = c.parameters.get('eta')
+                reason = f'Material ETA {eta}'
+                break
+            if c.constraint_type.name == 'APPROVAL_REQUIRED':
+                reason = 'Approval pending'
+                break
+            if c.constraint_type.name == 'COMMITTED_POD':
+                pod = c.parameters.get('pod_date')
+                reason = f'Committed POD {pod} — no slot before deadline'
+                break
+        unscheduled_rows.append({
+            'task_id':            tid,
+            'wo_id':              wo_id,
+            'car_label':          t.display_label or car.full_id,
+            'wo_status':          wo.status,
+            'days_in_shop':       t.days_in_system,
+            'reason':             reason,
+            'is_committed':       bool(wo.pod_committed),
+            'committed_pod_date': wo.committed_pod_date.isoformat() if wo.committed_pod_date else None,
+        })
+
+    scorecard_data = {
+        'total_car_days':          sc.total_car_days,
+        'cars_exceeding_60_days':  sc.cars_exceeding_60_days,
+        'median_tat_days':         sc.median_tat_days,
+        'total_scheduled_revenue': sc.total_scheduled_revenue,
+        'scheduled_count':         sc.scheduled_count,
+        'unscheduled_count':       sc.unscheduled_count,
+        'churn_count':             sc.churn_count,
+    }
+
+    proposal = SolverProposal(
+        location_id      = location_id,
+        created_by       = user.name,
+        solve_date       = solve_date,
+        horizon_days     = horizon_days,
+        hours_per_day    = hours_per_day,
+        status           = 'proposal',
+        inputs_json      = _json.dumps({
+            'location_id':  location_id,
+            'solve_date':   solve_date.isoformat(),
+            'horizon_days': horizon_days,
+            'hours_per_day':hours_per_day,
+        }),
+        assignments_json = _json.dumps(enriched),
+        unscheduled_json = _json.dumps(unscheduled_rows),
+        scorecard_json   = _json.dumps(scorecard_data),
+    )
+    db.session.add(proposal)
+    db.session.commit()
+
+    return redirect(url_for('main.solver_proposal', proposal_id=proposal.id))
+
+
+@main.route('/solver/proposal/<int:proposal_id>')
+def solver_proposal(proposal_id):
+    if 'user_id' not in session:
+        return redirect(url_for('main.login'))
+    user = get_current_user()
+    if user.role not in ('Scheduler', 'Admin'):
+        flash('Access restricted.', 'error')
+        return redirect(url_for('main.dashboard'))
+
+    import json as _json
+    from solver.proposal_rollup import build_rollup
+
+    proposal    = SolverProposal.query.get_or_404(proposal_id)
+    assignments = _json.loads(proposal.assignments_json or '[]')
+    unscheduled = _json.loads(proposal.unscheduled_json or '[]')
+    scorecard   = _json.loads(proposal.scorecard_json  or '{}')
+
+    horizon_end = proposal.solve_date + timedelta(days=proposal.horizon_days)
+    months, grand_total = build_rollup(assignments, proposal.solve_date, horizon_end)
+
+    committed_unscheduled = [u for u in unscheduled if u.get('is_committed')]
+
+    early_completions = sum(
+        1 for r in assignments
+        if r.get('is_committed')
+        and r.get('committed_pod_date')
+        and r.get('end_date')
+        and r['end_date'] < r['committed_pod_date']
+    )
+
+    return render_template('solver_proposal.html',
+                           user=user,
+                           proposal=proposal,
+                           months=months,
+                           grand_total=grand_total,
+                           unscheduled=unscheduled,
+                           committed_unscheduled=committed_unscheduled,
+                           early_completions=early_completions,
+                           scorecard=scorecard,
+                           total_assignments=len(assignments))

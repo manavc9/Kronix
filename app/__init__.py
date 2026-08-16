@@ -68,7 +68,7 @@ def _seed_data():
     # ── Shop Spots ────────────────────────────────────────────────
     if not Spot.query.first():
         db.session.add_all([
-            # Thornfield — cleaning rack + main repair
+            # Thornfield — cleaning racks + repair bays + blast booth
             Spot(location_id=lachine.id, name='CL-1'),
             Spot(location_id=lachine.id, name='CL-2'),
             Spot(location_id=lachine.id, name='CL-3'),
@@ -77,18 +77,21 @@ def _seed_data():
             Spot(location_id=lachine.id, name='Bay-B-1'),
             Spot(location_id=lachine.id, name='Bay-B-2'),
             Spot(location_id=lachine.id, name='SP-1'),
-            # Harwick — cleaning rack + indoor/outdoor repair
+            Spot(location_id=lachine.id, name='BB-1'),
+            # Harwick — cleaning racks + indoor/outdoor repair + blast booth
             Spot(location_id=sarnia.id,  name='CL-1'),
             Spot(location_id=sarnia.id,  name='CL-2'),
             Spot(location_id=sarnia.id,  name='Bay-E-1'),
             Spot(location_id=sarnia.id,  name='Bay-E-2'),
             Spot(location_id=sarnia.id,  name='Bay-F-1'),
             Spot(location_id=sarnia.id,  name='Bay-F-2'),
-            # Delverton — cleaning rack + main repair
+            Spot(location_id=sarnia.id,  name='BB-1'),
+            # Delverton — cleaning racks + repair bays + blast booth
             Spot(location_id=raymond.id, name='CL-1'),
             Spot(location_id=raymond.id, name='CL-2'),
             Spot(location_id=raymond.id, name='Bay-C-1'),
             Spot(location_id=raymond.id, name='Bay-D-1'),
+            Spot(location_id=raymond.id, name='BB-1'),
         ])
         db.session.commit()
 

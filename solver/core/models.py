@@ -94,6 +94,8 @@ class Resource:
     facility_id: str
     # Per-move switching cost (e.g. ~$375 at third-party facilities, ~$0 own locos)
     switching_cost_per_move: float = 0.0
+    # Human-readable name set by the adapter (e.g. "Bay-A-1"); core never interprets it
+    display_label: str = ''
 
     def can_serve(self, task: 'Task') -> bool:
         """Return True iff this resource satisfies the task's requirements."""
@@ -159,6 +161,8 @@ class Task:
     # Lock flags — respected by all engines
     is_pinned: bool = False          # committed POD; engine cannot reschedule
     is_hard_locked: bool = False     # within no-move window
+    # Human-readable car/job label set by the adapter (e.g. "KVLX 183924"); core never interprets it
+    display_label: str = ''
 
     @property
     def revenue_per_hour(self) -> float:
