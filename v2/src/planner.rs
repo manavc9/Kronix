@@ -31,10 +31,8 @@ pub fn schedule(w: &Workspace, f: &Facility, force: Option<u64>) -> Result<Plan,
     let mut ready = Vec::new();
     for v in visits.iter().copied().filter(|v| v.stage != Stage::Repair) {
         if v.ready() { ready.push(v); }
-        else if !matches!(v.stage, Stage::Quality | Stage::Disposition) {
+        else {
             exceptions.push(Exception { visit_id:v.id, car:v.car.clone(),reason:v.blockers().join("; ") });
-        } else {
-            exceptions.push(Exception { visit_id:v.id,car:v.car.clone(),reason:"Downstream completion not modeled; verify outbound manually".into() });
         }
     }
     if force.is_some_and(|id| !ready.iter().any(|v| v.id==id)) { return Err("What-if car is not confirmed ready at this facility".into()); }
