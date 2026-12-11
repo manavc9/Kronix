@@ -17,7 +17,9 @@ Open http://127.0.0.1:8080 in two tabs, switch workstations, change a gate and o
 
 ## Hypothetical materials hold
 
-With the local preview running, try a materials hold on confirmed-ready DEMO 120008.
+In **Scheduling**, select **DEMO 120008** in Thornfield and choose **Preview materials hold**. The visit detail shows baseline and hypothetical placements, including the reason for deferral. The control appears for confirmed-ready visits. Selecting another visit or refreshing to a newer workspace revision clears the old comparison.
+
+To inspect the same preview response directly, run the following command while the local app is running.
 
 ```sh
 curl -fsS 'http://127.0.0.1:8080/api/scenarios/materials-hold?facility=Thornfield&visit_id=8' | python3 -m json.tool
