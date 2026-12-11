@@ -75,3 +75,8 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Limits: no new solver, forecast, write action or real commitment. The fixture covers the invalid selection, not a valid selection whose request could not be honored. No main change or deployment. Next: verify integrated CI, then strengthen end-to-end decision proof or address a material acceptance gap within authorized scope.
 
 - Integrated KRX-009 head `298125f` passed [CI 48872451481](https://github.com/manavc9/Kronix/actions/runs/48872451481): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-010 · 2026-12-11 UTC · Copyable next-bay decision brief
+- Integrated `371c94c92d76be524a95255a651aebb0f541e6ec`. For an honored, current priority preview, a read-only text field captures facility, workspace revision, day-zero date, ordering rule, selected car, outcome and the same selected/affected repair placements as the visible table. No saved plan, audit or workspace change.
+- Independently inspected the shared rows, readiness/revision guards and actual Chrome assertions. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48892286954) passed browser/validator tests, Rust build and HTTP smoke. Test compares the brief with returned plans, selects full text and confirms no brief when cleared, stale, rejected or unhonored (fault-injected). It does not test system clipboard transfer. Exact integrated-head CI pending.
+- No new data model, solver, dispatch action or deployment; main unchanged. Next: verify integrated CI, then run a synthetic end-to-end acceptance sequence that tests a scheduler decision across an upstream readiness change rather than adding another preview control.
