@@ -47,17 +47,56 @@ pub fn materials_hold(mut snapshot: Workspace, facility: &str, visit_id: u64) ->
     snapshot.visits[index].materials = Gate::Pending;
     let hypothetical = schedule(&snapshot, &f, None)?;
 
-    let mut before = placements(&baseline);
-    let mut after = placements(&hypothetical);
-    let ids: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
-    let changes = ids.into_iter().filter_map(|visit_id| {
-        let before = before.remove(&visit_id);
-        let after = after.remove(&visit_id);
-        (before != after).then_some(PlacementChange { visit_id, before, after })
-    }).collect();
-
+    let changes = placement_changes(&baseline, &hypothetical);
     Ok(MaterialsHold {
         scenario: "hypothetical_materials_hold", facility: f.name, held_visit_id: visit_id,
         baseline, hypothetical, changes,
     })
+}
+
+fn placement_changes(baseline: &Plan, hypothetical: &Plan) -> Vec<PlacementChange> {
+    let mut before = placements(baseline);
+    let mut after = placements(hypothetical);
+    let ids: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
+    ids.into_iter().filter_map(|visit_id| {
+        let before = before.remove(&visit_id);
+        let after = after.remove(&visit_id);
+        (before != after).then_some(PlacementChange { visit_id, before, after })
+    }).collect()
+}
+
+#[derive(Serialize)]
+pub struct CrewReduction {
+    facility: String,
+    baseline_crews: u32,
+    hypothetical_crews: u32,
+    baseline: Plan,
+    hypothetical: Plan,
+    changes: Vec<PlacementChange>,
+}
+
+pub fn one_fewer_crew(snapshot: &Workspace, facility: &str) -> Result<CrewReduction, String> {
+    let current = snapshot.facilities.iter().find(|f| f.name == facility)
+        .ok_or("Unknown facility")?;
+    let mut reduced = current.clone();
+    reduced.crews = current.crews.checked_sub(1).ok_or("Facility already has zero crews")?;
+    let baseline = schedule(snapshot, current, None)?;
+    let hypothetical = schedule(snapshot, &reduced, None)?;
+    let changes = placement_changes(&baseline, &hypothetical);
+    Ok(CrewReduction {
+        facility: current.name.clone(), baseline_crews: current.crews,
+        hypothetical_crews: reduced.crews, baseline, hypothetical, changes,
+    })
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn reduction_cannot_displace_active_work() {
+        let mut snapshot = crate::domain::demo();
+        snapshot.facilities[0].crews = 2;
+        assert!(matches!(one_fewer_crew(&snapshot, "Thornfield"), Err(e) if e.contains("Actual workload")));
+    }
 }
