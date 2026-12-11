@@ -123,6 +123,19 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert!(contains_visit(&released["baseline"]["rows"], id));
     assert!(!contains_visit(&released["baseline"]["exceptions"], id));
 
+    // Exercise the same what-if request as the scheduler workstation.
+    let scenario = get(&format!("{plan}&force={id}"));
+    assert_eq!(scenario["forced_applied"], true);
+    let fixture = dir.0.join("scheduler-response.json");
+    fs::write(&fixture, serde_json::to_vec(&(&accepted, &scenario)).unwrap()).unwrap();
+    let validation = Command::new("python3")
+        .args(["-B", "tests/test_plan_validator.py"])
+        .arg(&fixture)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("python3 required for the independent plan validator");
+    assert!(validation.success(), "scheduler projection validation failed");
+
     drop(server);
     let _restarted = Server::start(&db);
     assert_eq!(get(workspace), accepted);
