@@ -87,6 +87,42 @@ def exercise(driver_url, profile):
                 return "Unscheduled"
             return f"Bay {slot['bay']}, day {slot['start']} to {slot['end']} (end exclusive)"
 
+        # Select a confirmed-ready visit through the served next-bay control.
+        click('#force option[value="8"]')
+        click("#run")
+        wait_for(lambda: js("return !!document.querySelector('#next-bay tbody')"), "next-bay comparison")
+        priority = read_api("/api/plan?facility=Thornfield&force=8")
+        assert priority["baseline"] == ordinary["baseline"]
+        proposed = priority["proposed"]
+        validate_plan(workspace_before, "Thornfield", proposed)
+        assert [r for r in proposed["rows"] if r["fixed"]] == [r for r in baseline["rows"] if r["fixed"]]
+        def first_future(p):
+            return min((r for r in p["rows"] if not r["fixed"]), key=lambda r: (r["start"], r["bay"]))["visit_id"]
+        assert first_future(baseline) != 8 and first_future(proposed) == 8 and priority["forced_applied"]
+        assert js("return document.querySelector('#priority-outcome').innerText") == "DEMO 120008 · Moves to first"
+        prior, preview = placements(baseline), placements(proposed)
+        affected = [v for v in workspace_before["visits"] if v["id"] == 8 or
+                    prior.get(v["id"]) != preview.get(v["id"])]
+        affected.sort(key=lambda v: v["id"] != 8)
+        expected_rows = [[v["car"], placement_text(prior.get(v["id"])), placement_text(preview.get(v["id"]))]
+                         for v in affected]
+        assert len(expected_rows) > 1
+        assert js("""return Array.from(document.querySelectorAll('#next-bay tbody tr'),
+                     tr => Array.from(tr.cells, cell => cell.innerText))""") == expected_rows
+        print("Chrome next-bay priority; selected first, then all other changed future repairs:", expected_rows)
+
+        # An invalid selection sent by an outdated client must reach the real API rejection path.
+        js("""const select=document.querySelector('#force');
+              select.add(new Option('Synthetic invalid selection','1'));""")
+        click('#force option[value="1"]')
+        assert not js("return !!document.querySelector('#next-bay')")
+        click("#run")
+        wait_for(lambda: js("return document.querySelector('#scenario').innerText.includes('not confirmed ready')"),
+                 "ineligible priority rejected")
+        assert not js("return !!document.querySelector('#next-bay')")
+        assert read_api("/api/workspace") == workspace_before
+        assert read_api("/api/plan?facility=Thornfield") == ordinary
+
         before, after = placements(baseline), placements(reduced)
         names = {v["id"]: v["car"] for v in workspace_before["visits"]}
         reasons = {e["visit_id"]: e["reason"] for e in reduced["exceptions"]}
