@@ -122,6 +122,14 @@ def exercise(driver_url, profile):
         assert target(before)["facility"] == "Harwick" and target(before)["materials"] == "pending"
         assert not js("return !!document.querySelector('#preview-hold')")
         assert not js("return !!document.querySelector('#force option[value=\"24\"]')")
+        def evidence(selector):
+            return js(f"return document.querySelector({json.dumps(selector)}).innerText")
+
+        activity = '#detail section[aria-labelledby="activity-title"]'
+        assert evidence("#visit-stage") == "ready"
+        assert evidence("#repair-readiness") == "Materials pending"
+        assert "No recorded actions for this visit." in evidence(activity)
+        assert not js("return !!document.querySelector('#detail ol li')")
         original_page = js("return performance.timeOrigin")
 
         # Delay delivery of one genuine scheduler command, preserving the payload
@@ -156,6 +164,15 @@ def exercise(driver_url, profile):
         wait_for(lambda: js("return document.querySelector('#status').textContent") == expected_status,
                  "scheduler revision poll")
         assert js("return performance.timeOrigin") == original_page
+        assert evidence("#visit-stage") == "ready"
+        assert evidence("#repair-readiness") == "Confirmed ready for repair"
+        recorded = committed["audit"][-1]
+        expected_action = (f"Revision {recorded['revision']} · {recorded['role']} · "
+                           f"{recorded['action']} · {recorded['at']}")
+        rows = js("return Array.from(document.querySelectorAll('#detail ol li'), e => e.innerText)")
+        assert rows == [expected_action], rows
+        print("Chrome visit detail passed: pending materials and empty audit became confirmed-ready "
+              "with one materials action matching the persisted role, revision and timestamp.")
         assert js("return !!document.querySelector('#force option[value=\"24\"]')")
         click("#preview-hold")
         wait_for(lambda: "Materials unconfirmed" in status(), "newly eligible scheduler preview")
