@@ -52,3 +52,10 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Integrated `34088feeaba2e49d7ed57536ef7e1f2818c10d9d`. On fictional DEMO 120001, the existing path Repair → Quality → Disposition → Closed released one bay while preserving other fixed placements. Quality and Disposition now explain the real preview stage rather than implying unfinished pre-repair work. Closing removes the visit from the active plan but retains its audit. Wrong-role and repeated close requests left the full workspace unchanged.
 - Independently reviewed domain/planner changes and full HTTP assertions. [Checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48806667517) passed cargo test/build/smoke. Exact integrated head still needs verification. This checks synthetic lifecycle state, not physical QA sign-off, shipment, or authentication.
 - Next: confirm integrated CI. Moving beyond stage labels into authenticated release or a jointly redesigned data model needs an explicit architecture decision; otherwise choose a bounded read-only evidence/decision slice.
+
+- Integrated KRX-006 head `b4c334a` passed [CI 48807088783](https://github.com/manavc9/Kronix/actions/runs/48807088783).
+
+## KRX-007 · 2026-12-11 UTC · Visit decision evidence
+- Integrated `8ae0ac1d40f20dea11eb538ed59243b47f051dca`. The read-only detail pane displays current stage/readiness and up to eight recent recorded audit actions (revision, demo role, action and time). It does not show historical field values or individual actors because the records lack them.
+- [Checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48828212090) passed cargo test, build and HTTP smoke. Served Chrome regression exercises the empty list, a CSR material confirmation, and the automatic scheduler update whose audit fields match the persisted event. Chrome startup required more time on a prior run. Integrated-head confirmation remains separate.
+- No main change or deployment. Next: verify integrated CI and assess the next bounded workflow against existing domain rules.
