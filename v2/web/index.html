@@ -14,7 +14,7 @@ async function refresh(initial=false){if(loading)return;loading=true;try{const n
 function metric(label,val){return '<div class="metric"><span class="muted">'+esc(label)+'</span><b>'+esc(val)+'</b></div>'}
 function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
 function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
-let top=role==='scheduler'?'<h2>Dispatch laboratory</h2><p class="muted">Confirmed-ready work only. Existing occupancy fixed. Projected ship-ready = repair completion + assumed two days.</p><div class="actions"><select id="force"><option value="">Baseline priority</option>'+vs.filter(ready).map(v=>'<option value="'+v.id+'">'+esc(v.car)+' first</option>').join('')+'</select><button class="primary" id="run">Compare scenario</button></div><div id="scenario"></div>':role==='shop'?'<h2>Actual bay occupancy</h2><div class="actions">'+Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>{const v=vs.find(v=>v.bay===i+1&&v.stage==='repair');return '<div class="metric">Bay '+(i+1)+'<br><b style="font-size:15px">'+esc(v?.car||'Open')+'</b></div>'}).join('')+'</div>':role==='csr'?'<h2>Approval & material exception queue</h2>':'<h2>Cross-functional visit register</h2>';
+let top=role==='scheduler'?'<h2>Dispatch laboratory</h2><p class="muted">Confirmed-ready work only. Existing occupancy fixed. Projected ship-ready = repair completion + assumed two days.</p><div class="actions"><select id="force"><option value="">Baseline priority</option>'+vs.filter(ready).map(v=>'<option value="'+v.id+'">'+esc(v.car)+' first</option>').join('')+'</select><button class="primary" id="run">Compare scenario</button></div><div id="scenario"></div><h3>Hypothetical crew reduction</h3><p id="crew-help">One fewer crew each day for the 60-day repair horizon. Active repairs keep their bays and dates.</p><button type="button" id="preview-crew" aria-describedby="crew-help" aria-controls="crew-result">Preview one fewer crew</button><div id="crew-result" role="status"></div>':role==='shop'?'<h2>Actual bay occupancy</h2><div class="actions">'+Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>{const v=vs.find(v=>v.bay===i+1&&v.stage==='repair');return '<div class="metric">Bay '+(i+1)+'<br><b style="font-size:15px">'+esc(v?.car||'Open')+'</b></div>'}).join('')+'</div>':role==='csr'?'<h2>Approval & material exception queue</h2>':'<h2>Cross-functional visit register</h2>';
 const filtered=vs.filter(v=>(v.car+' '+v.customer+' '+stage(v)).toLowerCase().includes(search.toLowerCase())).sort((a,b)=>role==='csr'?Number(b.approval!=='confirmed')-Number(a.approval!=='confirmed')||b.age_days-a.age_days:a.id-b.id);
 $('work').innerHTML=top+'<h2 style="margin-top:24px">Active visits</h2><label>Find car <input id="search" placeholder="Car, customer or stage" value="'+esc(search)+'"></label><div class="scroll"><table><thead><tr><th>Car</th><th>Stage</th><th>Approval</th><th>Materials</th><th>Age</th><th>Commit day</th></tr></thead><tbody>'+filtered.map(v=>'<tr class="'+(v.id===selected?'selected':'')+'"><td><button data-id="'+v.id+'">'+esc(v.car)+'</button></td><td><span class="pill '+(ready(v)?'ready':'')+'">'+esc(stage(v))+'</span></td><td>'+esc(v.approval)+'</td><td>'+esc(v.materials)+'</td><td>'+v.age_days+'d</td><td>'+esc(v.committed_day??'—')+'</td></tr>').join('')+'</tbody></table></div>';
 if($('force'))$('force').value=force;if(plan)renderPlan()}
@@ -22,6 +22,33 @@ function renderPlan(){const el=$('scenario');if(!el||!plan)return;const p=plan.p
 el.innerHTML='<div class="metrics">'+metric('Scheduled',p.coverage)+metric('Late modeled',b.late+' → '+p.late)+metric('Changed ship dates',plan.changes.length)+'</div><p class="muted">Day 0–'+horizon+' · dark bars = actual work · red outline = projected late · anchor '+esc(w.anchor)+'</p><div class="scroll"><div class="timeline">'+lanes+'</div></div><h2>Impact comparison</h2>'+(!plan.changes.length?'<p>No modeled ship-date changes.</p>':'<div class="scroll"><table><tr><th>Car</th><th>Baseline day</th><th>Scenario day</th></tr>'+plan.changes.map(c=>'<tr><td>'+esc(c.car)+'</td><td>'+esc(c.baseline_ship??'Unscheduled')+'</td><td>'+esc(c.proposed_ship??'Unscheduled')+'</td></tr>').join('')+'</table></div>')+'<h2>Exceptions ('+p.exceptions.length+')</h2><ul>'+p.exceptions.map(x=>'<li>'+esc(x.car)+' — '+esc(x.reason)+'</li>').join('')+'</ul><p class="muted">Recommendation only; no commitments or assignments are changed.</p>'}
 function placementText(slot){
   return slot ? 'Bay '+slot.bay+', day '+slot.start+' to '+slot.end+' (end exclusive)' : 'Unscheduled';
+}
+async function previewCrew(button){
+  const result=$('crew-result'), revision=w.revision;
+  result.textContent='Loading crew preview…';
+  button.disabled=true;
+  try {
+    const comparison=await api('/api/scenarios/one-fewer-crew?'+new URLSearchParams({facility}));
+    if(!button.isConnected)return;
+    if(comparison.facility!==facility||comparison.baseline.revision!==revision||
+       comparison.hypothetical.revision!==revision||w.revision!==revision){
+      result.textContent='Workspace changed. Run a new crew preview.';
+      return;
+    }
+    const names=new Map(cars().map(v=>[v.id,v.car]));
+    const reasons=new Map(comparison.hypothetical.exceptions.map(e=>[e.visit_id,e.reason]));
+    const rows=comparison.changes.map(c=>'<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+
+      esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
+      (c.after?'':' — '+esc(reasons.get(c.visit_id)))+'</td></tr>').join('');
+    result.innerHTML='<p>Revision '+esc(revision)+' · Crews: '+esc(comparison.baseline_crews)+' → '+
+      esc(comparison.hypothetical_crews)+'</p>'+(rows?'<div class="scroll"><table><caption>Changed repair placements</caption>'+
+      '<thead><tr><th>Car</th><th>Baseline</th><th>Reduced crew</th></tr></thead><tbody>'+rows+'</tbody></table></div>':
+      '<p>No repair placements change.</p>');
+  } catch(e){
+    if(button.isConnected)result.textContent='Crew preview unavailable. '+e.message;
+  } finally {
+    if(button.isConnected)button.disabled=false;
+  }
 }
 async function previewHold(button){
   const visit=cars().find(v=>v.id===selected);
@@ -90,7 +117,7 @@ $('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · Current 
   '<p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+
   recentActions(v.id)+controls}
 
-document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){force=$('force').value;plan=await api('/api/plan?facility='+encodeURIComponent(facility)+(force?'&force='+force:''));if(plan.proposed.revision!==w.revision){plan=null;throw Error('Workspace changed; rerun scenario')}renderPlan()}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-crew'){await previewCrew(t)}else if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){force=$('force').value;plan=await api('/api/plan?facility='+encodeURIComponent(facility)+(force?'&force='+force:''));if(plan.proposed.revision!==w.revision){plan=null;throw Error('Workspace changed; rerun scenario')}renderPlan()}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
 $('facility').addEventListener('change',()=>{facility=$('facility').value;selected=null;force='';plan=null;render()});
 document.addEventListener('change',e=>{if(e.target.id==='search'){search=e.target.value;renderWork()}if(e.target.id==='force')force=e.target.value});
 refresh(true);setInterval(()=>{if(!document.activeElement.matches('input,select'))refresh()},2500);
