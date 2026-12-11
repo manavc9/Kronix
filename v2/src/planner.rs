@@ -84,4 +84,26 @@ mod tests {
         assert_eq!(p.rows.iter().filter(|r|r.fixed).count(),2);
     }
     #[test] fn what_if_no_mutation(){let w=demo();let p=compare(&w,&w.facilities[0],Some(8)).unwrap();assert!(p.forced_applied);assert_eq!(w.revision,0);assert!(compare(&w,&w.facilities[0],Some(6)).is_err());}
+
+    #[test]
+    fn priority_cannot_displace_active_work_or_extend_the_horizon() {
+        let mut w = demo();
+        w.facilities[0].bays = 1;
+        w.facilities[0].crews = 1;
+        w.visits.retain(|v| matches!(v.id, 1 | 3 | 4));
+        for v in &mut w.visits {
+            v.repair_days = match v.id { 1 => 58, 3 => 3, 4 => 2, _ => unreachable!() };
+        }
+        assert!(w.visits.iter().filter(|v| v.id != 1).all(|v| v.ready()));
+        let result = compare(&w, &w.facilities[0], Some(3)).unwrap();
+        assert!(!result.forced_applied);
+        for plan in [&result.baseline, &result.proposed] {
+            let slots: Vec<_> = plan.rows.iter()
+                .map(|r| (r.visit_id, r.bay, r.start, r.end, r.fixed)).collect();
+            assert_eq!(slots, [(1, 1, 0, 58, true), (4, 1, 58, 60, false)]);
+            assert_eq!(plan.exceptions.len(), 1);
+            assert_eq!(plan.exceptions[0].visit_id, 3);
+            assert!(plan.exceptions[0].reason.contains("60-day repair horizon"));
+        }
+    }
 }
