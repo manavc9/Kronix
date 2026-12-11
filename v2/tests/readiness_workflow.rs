@@ -170,4 +170,69 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .status()
         .expect("python3 required for scheduler UI checks");
     assert!(browser.success(), "scheduler UI check failed");
+    check_post_repair_lifecycle();
+}
+
+fn check_post_repair_lifecycle() {
+    let workspace = "/api/workspace";
+    let plan = "/api/plan?facility=Thornfield";
+    let mut state = get(workspace);
+    let index = state["visits"].as_array().unwrap().iter()
+        .position(|v| v["car"] == "DEMO 120001").unwrap();
+    let initial = &state["visits"][index];
+    let id = initial["id"].clone();
+    let bay = initial["bay"].clone();
+    assert_eq!(initial["stage"], "repair");
+    assert!(bay.is_u64());
+    let actuals = |projection: &Value| -> Vec<Value> {
+        projection["baseline"]["rows"].as_array().unwrap().iter()
+            .filter(|r| r["fixed"] == true).cloned().collect()
+    };
+    let fixed = actuals(&get(plan));
+    assert!(fixed.iter().any(|r| r["visit_id"] == id && r["bay"] == bay));
+    let other_actuals: Vec<_> = fixed.into_iter().filter(|r| r["visit_id"] != id).collect();
+
+    for (role, stage, wrong_role, reason) in [
+        ("shop", "quality", "csr", Some("Post-repair quality stage; repair bay released")),
+        ("shop", "disposition", "csr", Some("Post-repair disposition; outbound movement unverified")),
+        ("csr", "closed", "shop", None),
+    ] {
+        let version = state["visits"][index]["version"].as_u64().unwrap();
+        let mut command = json!({"visit_id": id, "expected_version": version,
+                                 "role": wrong_role, "action": "advance"});
+        assert!(request("/api/command", Some(&command), "400").contains("transition not permitted"));
+        assert_eq!(get(workspace), state);
+
+        command["role"] = json!(role);
+        let next: Value = serde_json::from_str(&request("/api/command", Some(&command), "200")).unwrap();
+        let revision = state["revision"].as_u64().unwrap() + 1;
+        let event = next["audit"].as_array().unwrap().last().unwrap();
+        assert_eq!(event["revision"], revision);
+        assert_eq!(event["visit_id"], id);
+        assert_eq!(event["role"], role);
+        assert_eq!(event["action"], "advance");
+        assert!(event["at"].as_str().is_some_and(|at| !at.is_empty()));
+
+        // Reconstruct the only permitted changes, preserving every other visit and old audit entry.
+        state["revision"] = json!(revision);
+        state["visits"][index]["stage"] = json!(stage);
+        state["visits"][index]["bay"] = Value::Null;
+        state["visits"][index]["version"] = json!(version + 1);
+        state["audit"].as_array_mut().unwrap().push(event.clone());
+        assert_eq!(next, state);
+        assert_eq!(get(workspace), state);
+
+        let projection = get(plan);
+        assert_eq!(projection["baseline"]["revision"], revision);
+        assert_eq!(actuals(&projection), other_actuals);
+        assert!(!contains_visit(&projection["baseline"]["rows"], &id));
+        let exceptions: Vec<_> = projection["baseline"]["exceptions"].as_array().unwrap().iter()
+            .filter(|e| e["visit_id"] == id).map(|e| e["reason"].as_str().unwrap()).collect();
+        assert_eq!(exceptions, reason.into_iter().collect::<Vec<_>>());
+    }
+
+    let repeat = json!({"visit_id": id, "expected_version": state["visits"][index]["version"],
+                        "role": "csr", "action": "advance"});
+    assert!(request("/api/command", Some(&repeat), "400").contains("transition not permitted"));
+    assert_eq!(get(workspace), state);
 }
