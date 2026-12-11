@@ -52,6 +52,27 @@ async function previewHold(button){
     if(button.isConnected)button.disabled=false;
   }
 }
+function repairReadiness(v){
+  switch(v.stage){
+    case 'repair': return 'Repair in progress';
+    case 'quality': return 'Post-repair quality stage';
+    case 'disposition': return 'Post-repair disposition; outbound movement unverified';
+    case 'closed': return 'Visit closed';
+  }
+  if(ready(v))return 'Confirmed ready for repair';
+  const blockers=[];
+  if(v.stage!=='ready')blockers.push('Pre-repair workflow incomplete');
+  if(v.approval!=='confirmed')blockers.push('Customer approval '+v.approval);
+  if(v.materials!=='confirmed')blockers.push('Materials '+v.materials);
+  return blockers.join(' · ');
+}
+function recentActions(visitId){
+  const actions=w.audit.filter(a=>a.visit_id===visitId).slice(-8).reverse();
+  return '<section aria-labelledby="activity-title"><h3 id="activity-title">Latest recorded actions</h3>'+
+    (actions.length?'<p class="muted">Revision, demo role, action and time recorded.</p><ol>'+
+      actions.map(a=>'<li>'+esc('Revision '+a.revision+' · '+a.role+' · '+a.action+' · '+a.at)+'</li>').join('')+'</ol>':
+      '<p>No recorded actions for this visit.</p>')+'</section>';
+}
 function renderDetail(){const v=w.visits.find(v=>v.id===selected&&v.facility===facility);if(!v){$('detail').innerHTML='<h2>Visit intelligence</h2><p class="muted">Select a car to inspect its current state, update it from your workstation and review its activity history.</p>';return}const action=(a,label,value='')=>'<button data-action="'+a+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
 let controls='';if(role==='csr'){controls='<div class="field"><label>Customer approval</label><select id="approval">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.approval?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('approval','Save approval')+'</div><div class="field"><label>Materials</label><select id="materials">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.materials?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('materials','Save materials')+'</div>'+action('advance','Advance workflow')}
 if(role==='shop'){controls='<div class="field"><label>Bay number</label><input id="start" type="number" min="1" max="4" value="1">'+action('start','Start repair')+'</div><div class="field"><label>Revised remaining repair days</label><input id="found_work" type="number" min="1" max="60" value="'+v.repair_days+'">'+action('found_work','Record found work')+'</div>'+action('advance','Complete current stage')}
@@ -63,7 +84,12 @@ if(role==='scheduler'&&ready(v)){
     '<div id="hold-result" role="status"></div></section>'+controls;
 }
 if(['csr','shop','scheduler'].includes(role))controls+='<div class="field"><label>Shared note</label><input id="note" maxlength="1000" value="'+esc(v.note)+'">'+action('note','Save note')+'</div>';
-$('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · '+esc(stage(v))+'</p><p class="muted">Version '+v.version+' · '+v.repair_days+' modeled repair days</p><p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+controls+'<h2 style="margin-top:24px">Activity</h2><ul>'+w.audit.filter(a=>a.visit_id===v.id).slice(-8).reverse().map(a=>'<li>'+esc(a.role+' · '+a.action+' · '+a.at)+'</li>').join('')+'</ul>'}
+$('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · Current stage: <span id="visit-stage">'+esc(stage(v))+'</span></p>'+
+  '<p class="muted">Version '+v.version+' · '+v.repair_days+' modeled repair days</p>'+
+  '<h3>Current repair readiness</h3><p id="repair-readiness">'+esc(repairReadiness(v))+'</p>'+
+  '<p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+
+  recentActions(v.id)+controls}
+
 document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){force=$('force').value;plan=await api('/api/plan?facility='+encodeURIComponent(facility)+(force?'&force='+force:''));if(plan.proposed.revision!==w.revision){plan=null;throw Error('Workspace changed; rerun scenario')}renderPlan()}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
 $('facility').addEventListener('change',()=>{facility=$('facility').value;selected=null;force='';plan=null;render()});
 document.addEventListener('change',e=>{if(e.target.id==='search'){search=e.target.value;renderWork()}if(e.target.id==='force')force=e.target.value});
