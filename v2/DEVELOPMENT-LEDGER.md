@@ -45,3 +45,10 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Reviewed and fast-forwarded `kronix-v2` to `387d1d2ed00221e6fbdf8e7eb2c2244111d49a3c`. Only test code changed. CSR confirmed materials for fictional DEMO 120024; the scheduler tab observed the newer revision through polling without reload, displayed the ready option, and opened the hold preview. A stale note did not change state or audit.
 - Independently inspected the assertions and [CI job 48785300760](https://github.com/manavc9/Kronix/actions/runs/48785300760) steps: cargo test, cargo build and HTTP smoke passed. Exact integrated-head result is tracked separately. Local synthetic, two tabs in one Chrome profile; authenticated roles, other browsers and cross-device behavior still unverified.
 - Next: verify exact integrated CI and prepare the next bounded lifecycle slice with explicit state and rejection evidence. No main change or deployment.
+
+- Integrated KRX-005 head `63a8094` passed [CI 48785583350](https://github.com/manavc9/Kronix/actions/runs/48785583350).
+
+## KRX-006 · 2026-12-11 UTC · Post-repair lifecycle
+- Integrated `34088feeaba2e49d7ed57536ef7e1f2818c10d9d`. On fictional DEMO 120001, the existing path Repair → Quality → Disposition → Closed released one bay while preserving other fixed placements. Quality and Disposition now explain the real preview stage rather than implying unfinished pre-repair work. Closing removes the visit from the active plan but retains its audit. Wrong-role and repeated close requests left the full workspace unchanged.
+- Independently reviewed domain/planner changes and full HTTP assertions. [Checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48806667517) passed cargo test/build/smoke. Exact integrated head still needs verification. This checks synthetic lifecycle state, not physical QA sign-off, shipment, or authentication.
+- Next: confirm integrated CI. Moving beyond stage labels into authenticated release or a jointly redesigned data model needs an explicit architecture decision; otherwise choose a bounded read-only evidence/decision slice.
