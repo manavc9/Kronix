@@ -10,7 +10,7 @@ const stage=v=>v.stage.replaceAll('_',' ');
 const cars=()=>w.visits.filter(v=>v.facility===facility&&v.stage!=='closed');
 async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error(await r.text());return r.json()}
 function error(e){$('error').textContent=e.message||String(e)}
-async function refresh(initial=false){if(loading)return;loading=true;try{const next=await api('/api/workspace');if(initial||!w||next.revision!==w.revision){const hadPreview=Boolean($('hold-result')?.textContent);w=next;if(!facility)facility=w.facilities[0].name;$('facility').innerHTML=w.facilities.map(f=>'<option>'+esc(f.name)+'</option>').join('');$('facility').value=facility;plan=null;render();if(hadPreview&&$('hold-result'))$('hold-result').textContent='Workspace changed. Run a new preview.';} $('status').textContent='Connected · revision '+w.revision;}catch(e){error(e);if($('hold-result')){$('hold-result').replaceChildren();$('hold-result').textContent='Connection lost. Run a new preview after reconnecting.';} $('status').textContent='Disconnected · stale data'}finally{loading=false}}
+async function refresh(initial=false){if(loading)return;loading=true;try{const next=await api('/api/workspace');if(initial||!w||next.revision!==w.revision){const hadPreview=Boolean($('hold-result')?.textContent);w=next;if(!facility)facility=w.facilities[0].name;$('facility').innerHTML=w.facilities.map(f=>'<option>'+esc(f.name)+'</option>').join('');$('facility').value=facility;plan=null;render();if(hadPreview&&$('hold-result'))$('hold-result').textContent='Workspace changed. Run a new preview.';} $('status').textContent='Connected · revision '+w.revision;}catch(e){error(e);priorityRequest++;plan=null;if($('scenario'))$('scenario').replaceChildren();if($('hold-result')){$('hold-result').replaceChildren();$('hold-result').textContent='Connection lost. Run a new preview after reconnecting.';} $('status').textContent='Disconnected · stale data'}finally{loading=false}}
 function metric(label,val){return '<div class="metric"><span class="muted">'+esc(label)+'</span><b>'+esc(val)+'</b></div>'}
 function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
 function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
@@ -47,14 +47,29 @@ function priorityPlacements(){
   const first=[...before.values()].sort((a,b)=>a.start-b.start||a.bay-b.bay)[0];
   const car=cars().find(v=>v.id===id);
   const outcome=plan.forced_applied?(first?.visit_id===id?'Already first in the baseline':'Moves to first'):'Priority could not be honored';
-  const row=(visitId,name)=>'<tr><th scope="row">'+esc(name)+'</th><td>'+esc(placementText(before.get(visitId)))+
-    '</td><td>'+esc(placementText(after.get(visitId)))+'</td></tr>';
   const others=cars().filter(v=>v.id!==id&&placementText(before.get(v.id))!==placementText(after.get(v.id)));
+  if(!car||!ready(car))return '';
+  const rows=[car,...others].map(v=>[v.car,placementText(before.get(v.id)),placementText(after.get(v.id))]);
+  const tableRows=rows.map(([name,baseline,preview])=>'<tr><th scope="row">'+esc(name)+'</th><td>'+
+    esc(baseline)+'</td><td>'+esc(preview)+'</td></tr>').join('');
+  let brief='';
+  if(plan.forced_applied&&plan.baseline.revision===w.revision&&plan.proposed.revision===w.revision){
+    const lines=[
+      'Next-bay priority preview · '+facility+' · workspace revision '+plan.baseline.revision,
+      'Selected: '+car.car+' · '+outcome,
+      'Modeled repair placements. Day 0: '+w.anchor+'. Active repairs stay fixed.',
+      'First future repair is ordered by start day, then bay number.',
+      'Car | Baseline | Priority preview',
+      ...rows.map(row=>row.join(' | '))
+    ];
+    brief='<div class="field"><label for="priority-brief">Copyable decision brief</label>'+
+      '<textarea id="priority-brief" readonly rows="7">'+esc(lines.join('\n'))+'</textarea></div>';
+  }
   return '<section id="next-bay"><h2>Next repair placement</h2><p id="priority-outcome">'+esc(car?.car)+' · '+outcome+
     '</p><p>First among future repairs by modeled start day, then bay number. Day 0 is '+esc(w.anchor)+'.</p>'+
     '<div class="scroll"><table><caption>Selected visit and changed future repair placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>Priority preview</th></tr></thead><tbody>'+
-    row(id,car?.car)+others.map(v=>row(v.id,v.car)).join('')+'</tbody></table></div>'+
-    (others.length?'':'<p>No other future repair placement changes.</p>')+'</section>';
+    tableRows+'</tbody></table></div>'+
+    (others.length?'':'<p>No other future repair placement changes.</p>')+brief+'</section>';
 }
 function renderPlan(){const el=$('scenario');if(!el||!plan)return;const p=plan.proposed, b=plan.baseline;const horizon=Math.max(30,...p.rows.map(r=>r.end));const lanes=Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>'<div class="lane"><span>Bay '+(i+1)+'</span><div class="track">'+p.rows.filter(r=>r.bay===i+1).map(r=>'<div class="bar '+(r.fixed?'fixed ':'')+(r.late?'late':'')+'" style="left:'+100*r.start/horizon+'%;width:'+100*(r.end-r.start)/horizon+'%" title="'+esc(r.car+' · day '+r.start+'–'+r.end)+'">'+esc(r.car)+'</div>').join('')+'</div></div>').join('');
 el.innerHTML=priorityPlacements()+'<div class="metrics">'+metric('Scheduled',p.coverage)+metric('Late modeled',b.late+' → '+p.late)+metric('Changed ship-ready estimates',plan.changes.length)+'</div><p class="muted">Day 0–'+horizon+' · dark bars = actual work · red outline = projected late · anchor '+esc(w.anchor)+'</p><div class="scroll"><div class="timeline">'+lanes+'</div></div><h2>Estimated ship-ready days</h2>'+(!plan.changes.length?'<p>No estimated ship-ready days change.</p>':'<div class="scroll"><table><tr><th>Car</th><th>Baseline day</th><th>Scenario day</th></tr>'+plan.changes.map(c=>'<tr><td>'+esc(c.car)+'</td><td>'+esc(c.baseline_ship??'Unscheduled')+'</td><td>'+esc(c.proposed_ship??'Unscheduled')+'</td></tr>').join('')+'</table></div>')+'<h2>Exceptions ('+p.exceptions.length+')</h2><ul>'+p.exceptions.map(x=>'<li>'+esc(x.car)+' — '+esc(x.reason)+'</li>').join('')+'</ul><p class="muted">Recommendation only; no commitments or assignments are changed.</p>'}
