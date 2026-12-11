@@ -38,3 +38,10 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Integrated `714f69b3970a01a6e2684899fec910f1ffd01074`. Eligible scheduler visits can preview baseline vs held placements and deferral reason via GET, with no scenario writes. UI discards stale and failed responses and labels the planning-horizon assumption.
 - Independently reviewed UI and browser regression. [Checkpoint CI](https://github.com/manavc9/Kronix/actions/runs/48766649299) job passed cargo test (ChromeDriver required by the test in GitHub Actions), build and HTTP smoke. Chrome test covers actual GET/placements, eligibility/role, stale revision and HTTP error handling. Exact integrated CI remains a separate check. No main, deployment or authorized-role model changes.
 - Next: verify the integrated commit's CI; then choose the smallest lifecycle workflow improvement or browser multi-role proof. Do not call the preview production-ready.
+
+- Integrated KRX-004 head `154bd7b` passed [CI 48767026939](https://github.com/manavc9/Kronix/actions/runs/48767026939).
+
+## KRX-005 · 2026-12-11 UTC · Two-tab readiness and stale-write regression
+- Reviewed and fast-forwarded `kronix-v2` to `387d1d2ed00221e6fbdf8e7eb2c2244111d49a3c`. Only test code changed. CSR confirmed materials for fictional DEMO 120024; the scheduler tab observed the newer revision through polling without reload, displayed the ready option, and opened the hold preview. A stale note did not change state or audit.
+- Independently inspected the assertions and [CI job 48785300760](https://github.com/manavc9/Kronix/actions/runs/48785300760) steps: cargo test, cargo build and HTTP smoke passed. Exact integrated-head result is tracked separately. Local synthetic, two tabs in one Chrome profile; authenticated roles, other browsers and cross-device behavior still unverified.
+- Next: verify exact integrated CI and prepare the next bounded lifecycle slice with explicit state and rejection evidence. No main change or deployment.
