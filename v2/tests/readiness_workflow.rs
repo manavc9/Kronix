@@ -136,6 +136,28 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .expect("python3 required for the independent plan validator");
     assert!(validation.success(), "scheduler projection validation failed");
 
+    let endpoint = "/api/scenarios/materials-hold?facility=Thornfield";
+    let hold_url = format!("{endpoint}&visit_id={id}");
+    let hold = get(&hold_url);
+    assert_eq!(hold["baseline"], released["baseline"]);
+    assert_eq!(hold["held_visit_id"], *id);
+    assert_eq!(hold["facility"], "Thornfield");
+    assert_eq!(get(&hold_url), hold);
+    assert!(request(&format!("{endpoint}&visit_id=1"), None, "400").contains("confirmed-ready"));
+    assert!(request(&format!("{endpoint}&visit_id=19"), None, "400").contains("this facility"));
+    assert_eq!(get(workspace), accepted);
+    assert_eq!(get(plan), released);
+
+    let fixture = dir.0.join("materials-hold.json");
+    fs::write(&fixture, serde_json::to_vec(&(&accepted, &hold)).unwrap()).unwrap();
+    let validation = Command::new("python3")
+        .args(["-B", "tests/check_materials_hold.py"])
+        .arg(&fixture)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("python3 required for materials hold validation");
+    assert!(validation.success(), "materials hold validation failed");
+
     drop(server);
     let _restarted = Server::start(&db);
     assert_eq!(get(workspace), accepted);
