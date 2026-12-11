@@ -23,10 +23,10 @@ def wait_for(check, description):
 def exercise(driver_url, profile):
     http = build_opener(ProxyHandler({}))
 
-    def call(method, path, data=None):
+    def call(method, path, data=None, timeout=15):
         body = None if data is None else json.dumps(data).encode()
         req = Request(driver_url + path, body, {"Content-Type": "application/json"}, method=method)
-        with http.open(req, timeout=15) as response:
+        with http.open(req, timeout=timeout) as response:
             return json.load(response)["value"]
 
     def available():
@@ -39,7 +39,7 @@ def exercise(driver_url, profile):
     options = {"args": ["--headless=new", "--disable-background-networking", "--no-first-run",
                         "--user-data-dir=" + profile]}
     session = call("POST", "/session", {"capabilities": {"alwaysMatch": {
-        "browserName": "chrome", "goog:chromeOptions": options}}})
+        "browserName": "chrome", "goog:chromeOptions": options}}}, timeout=60)
     path = "/session/" + session["sessionId"]
 
     def js(script):
