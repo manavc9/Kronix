@@ -158,15 +158,16 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .expect("python3 required for materials hold validation");
     assert!(validation.success(), "materials hold validation failed");
 
+    drop(server);
+    let _restarted = Server::start(&db);
+    assert_eq!(get(workspace), accepted);
+    assert_eq!(get(plan), released);
+
+    // The browser exercise commits a second, independent synthetic visit after restart.
     let browser = Command::new("python3")
         .args(["-B", "tests/check_hold_ui.py"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .expect("python3 required for scheduler UI checks");
     assert!(browser.success(), "scheduler UI check failed");
-
-    drop(server);
-    let _restarted = Server::start(&db);
-    assert_eq!(get(workspace), accepted);
-    assert_eq!(get(plan), released);
 }
