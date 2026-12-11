@@ -31,3 +31,10 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Reviewed and integrated `bb7ea2d6be07aaee04cb80168a2b9dafaba1b0c6` into `kronix-v2`. Endpoint runs baseline and hypothetical plans from one cloned revision; writes no commands, actual state or audit. DEMO 120006 was deferred from bay 2, days [8, 10), with all other placements unchanged in the fixture. The independent checker validated both plans and their complete placement differences, with workspace and plan equality before and after restart checked in HTTP tests.
 - [Checkpoint CI](https://github.com/manavc9/Kronix/actions/runs/48715855998) job steps report cargo test/build and HTTP smoke passed. Integrated-head confirmation remains separate.
 - Limits: API-only, fictional preview, hold spans the planning horizon because release time is not modeled. No forecast, authorization, or new capacity model. Next: verify integrated CI, then surface this verified scenario in the local scheduler UI without exposing new write actions.
+
+- Integrated KRX-003 head `8af17bc` passed [its own CI](https://github.com/manavc9/Kronix/actions/runs/48716003552).
+
+## KRX-004 · 2026-12-11 UTC · Materials-hold preview in scheduler UI
+- Integrated `714f69b3970a01a6e2684899fec910f1ffd01074`. Eligible scheduler visits can preview baseline vs held placements and deferral reason via GET, with no scenario writes. UI discards stale and failed responses and labels the planning-horizon assumption.
+- Independently reviewed UI and browser regression. [Checkpoint CI](https://github.com/manavc9/Kronix/actions/runs/48766649299) job passed cargo test (ChromeDriver required by the test in GitHub Actions), build and HTTP smoke. Chrome test covers actual GET/placements, eligibility/role, stale revision and HTTP error handling. Exact integrated CI remains a separate check. No main, deployment or authorized-role model changes.
+- Next: verify the integrated commit's CI; then choose the smallest lifecycle workflow improvement or browser multi-role proof. Do not call the preview production-ready.
