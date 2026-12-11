@@ -281,6 +281,29 @@ def exercise(driver_url, profile):
         assert not js("return !!document.querySelector('#detail ol li')")
         original_page = js("return performance.timeOrigin")
 
+        def run_decision(snapshot):
+            click("#run")
+            wait_for(lambda: js("return !!document.querySelector('#priority-brief')"), "honored decision brief")
+            response = read_api("/api/plan?facility=Harwick&force=26")
+            assert response["forced_applied"]
+            for projection in (response["baseline"], response["proposed"]):
+                validate_plan(snapshot, "Harwick", projection)
+                assert projection["revision"] == snapshot["revision"]
+            brief = js("return document.querySelector('#priority-brief').value")
+            assert brief.splitlines()[0] == f"Next-bay priority preview · Harwick · workspace revision {snapshot['revision']}"
+            baseline_rows, proposed_rows = placements(response["baseline"]), placements(response["proposed"])
+            visits = [v for v in snapshot["visits"] if v["id"] == 26 or
+                      baseline_rows.get(v["id"]) != proposed_rows.get(v["id"])]
+            visits.sort(key=lambda v: v["id"] != 26)
+            expected = [" | ".join([v["car"], placement_text(baseline_rows.get(v["id"])),
+                                    placement_text(proposed_rows.get(v["id"]))]) for v in visits]
+            assert brief.splitlines()[5:] == expected
+            assert workspace() == snapshot
+            return brief, proposed_rows
+
+        click('#force option[value="26"]')
+        original_brief, old_rows = run_decision(before)
+        assert 24 not in old_rows
         # Delay delivery of one genuine scheduler command, preserving the payload
         # produced by the UI. The server will evaluate it after the CSR commit.
         js("""const send = window.fetch.bind(window);
@@ -294,6 +317,7 @@ def exercise(driver_url, profile):
         click('[data-action="note"]')
         wait_for(lambda: js("return typeof window.deliverCommand === 'function'"), "pending command")
 
+        assert js("return document.querySelector('#priority-brief').value") == original_brief
         switch(csr_tab)
         select_visit()
         assert js("return document.querySelector('#materials').value") == "pending"
@@ -313,6 +337,19 @@ def exercise(driver_url, profile):
         wait_for(lambda: js("return document.querySelector('#status').textContent") == expected_status,
                  "scheduler revision poll")
         assert js("return performance.timeOrigin") == original_page
+        assert not js("return !!document.querySelector('#priority-brief')")
+        assert not js("return !!document.querySelector('#next-bay')")
+        expected = copy.deepcopy(before)
+        expected["revision"] += 1
+        target(expected)["materials"] = "confirmed"
+        target(expected)["version"] += 1
+        expected["audit"].append(committed["audit"][-1])
+        assert committed == expected
+        new_brief, new_rows = run_decision(committed)
+        assert original_brief != new_brief and 24 in new_rows
+        assert js("return performance.timeOrigin") == original_page
+        print(f"Chrome Harwick priority 26: brief at revision {before['revision']} cleared without reload; "
+              f"rerun at revision {committed['revision']} includes newly ready visit 24 at {new_rows[24]}.")
         assert evidence("#visit-stage") == "ready"
         assert evidence("#repair-readiness") == "Confirmed ready for repair"
         recorded = committed["audit"][-1]
