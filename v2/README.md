@@ -15,6 +15,12 @@ Open http://127.0.0.1:8080 in two tabs, switch workstations, change a gate and o
 3. Shop: start a ready car in bay 3 (subject to crew capacity); report revised remaining work; rerun plan.
 4. Inspect shared audit and restart to check persistence.
 
+## Post-repair walkthrough
+
+In Thornfield, select DEMO 120001 on the shop floor. **Complete current stage** moves the visit from Repair to Quality and releases its repair bay. In Scheduling, run **Compare scenario** to see the visit in the quality-stage exceptions. Complete the stage once more on the shop floor to move the visit to Disposition. In Customer service, **Advance workflow** closes it. The closed visit leaves the active repair plan, and its record and audit remain in the workspace.
+
+These commands record demo workflow stages. Quality sign-off, physical departure, and delivery require evidence beyond this preview.
+
 ## Hypothetical materials hold
 
 In **Scheduling**, select **DEMO 120008** in Thornfield and choose **Preview materials hold**. The visit detail shows baseline and hypothetical placements, including the reason for deferral. The control appears for confirmed-ready visits. Selecting another visit or refreshing to a newer workspace revision clears the old comparison.
