@@ -92,6 +92,81 @@ def exercise(driver_url, profile):
         click('[data-role="csr"]')
         assert not js("return !!document.querySelector('#preview-hold')")
         print("Chrome hold preview passed: real GET and placements, eligibility, role, stale revision, HTTP error")
+        # Use Harwick's untouched ready-stage visit with a pending materials gate.
+        # Both tabs share the loopback server but maintain independent UI state.
+        csr_tab = call("GET", path + "/window")
+        scheduler_tab = call("POST", path + "/window/new", {"type": "tab"})["handle"]
+        assert csr_tab != scheduler_tab
+
+        def switch(handle):
+            call("POST", path + "/window", {"handle": handle})
+
+        def select_visit():
+            click('#facility option:nth-child(2)')
+            click('[data-id="24"]')
+            assert "DEMO 120024" in js("return document.querySelector('#detail h2').textContent")
+
+        def workspace():
+            with http.open("http://127.0.0.1:8080/api/workspace", timeout=5) as response:
+                return json.load(response)
+
+        def target(snapshot):
+            return next(v for v in snapshot["visits"] if v["id"] == 24)
+
+        switch(scheduler_tab)
+        call("POST", path + "/url", {"url": "http://127.0.0.1:8080/"})
+        wait_for(lambda: js("return document.querySelector('#facility').options.length === 3"),
+                 "scheduler facility list")
+        select_visit()
+        before = workspace()
+        assert target(before)["facility"] == "Harwick" and target(before)["materials"] == "pending"
+        assert not js("return !!document.querySelector('#preview-hold')")
+        assert not js("return !!document.querySelector('#force option[value=\"24\"]')")
+        original_page = js("return performance.timeOrigin")
+
+        # Delay delivery of one genuine scheduler command, preserving the payload
+        # produced by the UI. The server will evaluate it after the CSR commit.
+        js("""const send = window.fetch.bind(window);
+              window.fetch = (url, opts) => {
+                if (url !== '/api/command') return send(url, opts);
+                return new Promise((resolve, reject) => {
+                  window.deliverCommand = () => send(url, opts).then(resolve, reject);
+                });
+              };
+              document.querySelector('#note').value = 'Stale synthetic note';""")
+        click('[data-action="note"]')
+        wait_for(lambda: js("return typeof window.deliverCommand === 'function'"), "pending command")
+
+        switch(csr_tab)
+        select_visit()
+        assert js("return document.querySelector('#materials').value") == "pending"
+        click('#materials option:last-child')
+        assert js("return document.querySelector('#materials').value") == "confirmed"
+        click('[data-action="materials"]')
+        wait_for(lambda: workspace()["revision"] == before["revision"] + 1, "CSR commit")
+        committed = workspace()
+        assert target(committed)["materials"] == "confirmed"
+        assert target(committed)["version"] == target(before)["version"] + 1
+        assert committed["audit"][:-1] == before["audit"]
+        assert all(committed["audit"][-1][k] == v for k, v in
+                   {"role": "csr", "action": "materials", "visit_id": 24}.items())
+
+        switch(scheduler_tab)
+        expected_status = "Connected · revision " + str(committed["revision"])
+        wait_for(lambda: js("return document.querySelector('#status').textContent") == expected_status,
+                 "scheduler revision poll")
+        assert js("return performance.timeOrigin") == original_page
+        assert js("return !!document.querySelector('#force option[value=\"24\"]')")
+        click("#preview-hold")
+        wait_for(lambda: "Materials unconfirmed" in status(), "newly eligible scheduler preview")
+        assert "DEMO 120024" in status()
+        js("window.deliverCommand();")
+        wait_for(lambda: "Stale visit" in js("return document.querySelector('#error').textContent"),
+                 "visible stale-write rejection")
+        assert workspace() == committed
+        print(f"Chrome two-tab workflow passed: CSR confirmed DEMO 120024; scheduler polled "
+              f"revision {before['revision']} -> {committed['revision']} without reload, showed "
+              "the ready option and hold preview, and reported a rejected stale write; workspace matched.")
     finally:
         call("DELETE", path)
 
