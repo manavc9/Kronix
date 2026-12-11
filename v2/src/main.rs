@@ -1,5 +1,6 @@
 mod domain;
 mod planner;
+mod scenario;
 use axum::{Router,Json,extract::{State,Query},http::StatusCode,response::{Html,IntoResponse},routing::{get,post}};
 use domain::{Workspace,Command};
 use serde::Deserialize;
@@ -36,11 +37,21 @@ async fn plan(State(s):State<Shared>,Query(q):Query<PlanQuery>)->Result<Json<pla
  let f=w.facilities.iter().find(|f|f.name==q.facility).ok_or_else(||bad("Unknown facility".into()))?;
  Ok(Json(planner::compare(&w,f,q.force).map_err(bad)?))
 }
+#[derive(Deserialize)]
+struct HoldQuery { facility: String, visit_id: u64 }
+
+async fn materials_hold(State(s): State<Shared>, Query(q): Query<HoldQuery>)
+    -> Result<Json<scenario::MaterialsHold>, ApiError>
+{
+    let snapshot = s.lock().map_err(err)?.workspace.clone();
+    scenario::materials_hold(snapshot, &q.facility, q.visit_id).map(Json).map_err(bad)
+}
+
 async fn health()->impl IntoResponse{(StatusCode::OK,"ok")}
 #[tokio::main]async fn main()->Result<(),Box<dyn std::error::Error>>{
  let db=std::env::var_os("KRONIX_DB").map(PathBuf::from).unwrap_or_else(||"kronix-demo.db".into());
  let state=Arc::new(Mutex::new(Store::open(db)?));
- let app=Router::new().route("/",get(home)).route("/health",get(health)).route("/api/workspace",get(workspace)).route("/api/command",post(command)).route("/api/plan",get(plan)).with_state(state);
+ let app=Router::new().route("/",get(home)).route("/health",get(health)).route("/api/workspace",get(workspace)).route("/api/command",post(command)).route("/api/plan",get(plan)).route("/api/scenarios/materials-hold",get(materials_hold)).with_state(state);
  // Deliberately loopback-only: demo roles are not authenticated identities.
  let listener=tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
  println!("Kronix demo: http://127.0.0.1:8080");
