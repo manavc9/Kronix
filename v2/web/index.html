@@ -10,7 +10,7 @@ const stage=v=>v.stage.replaceAll('_',' ');
 const cars=()=>w.visits.filter(v=>v.facility===facility&&v.stage!=='closed');
 async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error(await r.text());return r.json()}
 function error(e){$('error').textContent=e.message||String(e)}
-async function refresh(initial=false){if(loading)return;loading=true;try{const next=await api('/api/workspace');if(initial||!w||next.revision!==w.revision){w=next;if(!facility)facility=w.facilities[0].name;$('facility').innerHTML=w.facilities.map(f=>'<option>'+esc(f.name)+'</option>').join('');$('facility').value=facility;plan=null;render();} $('status').textContent='Connected · revision '+w.revision;}catch(e){error(e);$('status').textContent='Disconnected · stale data'}finally{loading=false}}
+async function refresh(initial=false){if(loading)return;loading=true;try{const next=await api('/api/workspace');if(initial||!w||next.revision!==w.revision){const hadPreview=Boolean($('hold-result')?.textContent);w=next;if(!facility)facility=w.facilities[0].name;$('facility').innerHTML=w.facilities.map(f=>'<option>'+esc(f.name)+'</option>').join('');$('facility').value=facility;plan=null;render();if(hadPreview&&$('hold-result'))$('hold-result').textContent='Workspace changed. Run a new preview.';} $('status').textContent='Connected · revision '+w.revision;}catch(e){error(e);if($('hold-result')){$('hold-result').replaceChildren();$('hold-result').textContent='Connection lost. Run a new preview after reconnecting.';} $('status').textContent='Disconnected · stale data'}finally{loading=false}}
 function metric(label,val){return '<div class="metric"><span class="muted">'+esc(label)+'</span><b>'+esc(val)+'</b></div>'}
 function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
 function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
@@ -20,13 +20,51 @@ $('work').innerHTML=top+'<h2 style="margin-top:24px">Active visits</h2><label>Fi
 if($('force'))$('force').value=force;if(plan)renderPlan()}
 function renderPlan(){const el=$('scenario');if(!el||!plan)return;const p=plan.proposed, b=plan.baseline;const horizon=Math.max(30,...p.rows.map(r=>r.end));const lanes=Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>'<div class="lane"><span>Bay '+(i+1)+'</span><div class="track">'+p.rows.filter(r=>r.bay===i+1).map(r=>'<div class="bar '+(r.fixed?'fixed ':'')+(r.late?'late':'')+'" style="left:'+100*r.start/horizon+'%;width:'+100*(r.end-r.start)/horizon+'%" title="'+esc(r.car+' · day '+r.start+'–'+r.end)+'">'+esc(r.car)+'</div>').join('')+'</div></div>').join('');
 el.innerHTML='<div class="metrics">'+metric('Scheduled',p.coverage)+metric('Late modeled',b.late+' → '+p.late)+metric('Changed ship dates',plan.changes.length)+'</div><p class="muted">Day 0–'+horizon+' · dark bars = actual work · red outline = projected late · anchor '+esc(w.anchor)+'</p><div class="scroll"><div class="timeline">'+lanes+'</div></div><h2>Impact comparison</h2>'+(!plan.changes.length?'<p>No modeled ship-date changes.</p>':'<div class="scroll"><table><tr><th>Car</th><th>Baseline day</th><th>Scenario day</th></tr>'+plan.changes.map(c=>'<tr><td>'+esc(c.car)+'</td><td>'+esc(c.baseline_ship??'Unscheduled')+'</td><td>'+esc(c.proposed_ship??'Unscheduled')+'</td></tr>').join('')+'</table></div>')+'<h2>Exceptions ('+p.exceptions.length+')</h2><ul>'+p.exceptions.map(x=>'<li>'+esc(x.car)+' — '+esc(x.reason)+'</li>').join('')+'</ul><p class="muted">Recommendation only; no commitments or assignments are changed.</p>'}
+function placementText(slot){
+  return slot ? 'Bay '+slot.bay+', day '+slot.start+' to '+slot.end+' (end exclusive)' : 'Unscheduled';
+}
+async function previewHold(button){
+  const visit=cars().find(v=>v.id===selected);
+  if(role!=='scheduler'||!visit||!ready(visit))return;
+  const result=$('hold-result'), revision=w.revision;
+  result.textContent='Loading preview…';
+  button.disabled=true;
+  try {
+    const query=new URLSearchParams({facility,visit_id:String(visit.id)});
+    const hold=await api('/api/scenarios/materials-hold?'+query);
+    if(!button.isConnected)return;
+    if(hold.facility!==facility||hold.held_visit_id!==visit.id||
+       hold.baseline.revision!==revision||hold.hypothetical.revision!==revision||w.revision!==revision){
+      result.textContent='Workspace changed. Refresh and run a new preview.';
+      return;
+    }
+    const reasons=new Map(hold.hypothetical.exceptions.map(e=>[e.visit_id,e.reason]));
+    const names=new Map(cars().map(v=>[v.id,v.car]));
+    const rows=hold.changes.map(c=>'<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+
+      esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
+      (c.after?'':' — '+esc(reasons.get(c.visit_id)))+'</td></tr>').join('');
+    result.innerHTML='<p>Hypothetical hold · revision '+esc(revision)+'</p>'+
+      (rows?'<div class="scroll"><table><caption>Changed placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>With hold</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No placements change.</p>')+
+      (reasons.has(visit.id)?'<p>Reason for deferral: '+esc(reasons.get(visit.id))+'</p>':'');
+  } catch(e){
+    if(button.isConnected)result.textContent='Preview unavailable. '+e.message;
+  } finally {
+    if(button.isConnected)button.disabled=false;
+  }
+}
 function renderDetail(){const v=w.visits.find(v=>v.id===selected&&v.facility===facility);if(!v){$('detail').innerHTML='<h2>Visit intelligence</h2><p class="muted">Select a car to inspect its current state, update it from your workstation and review its activity history.</p>';return}const action=(a,label,value='')=>'<button data-action="'+a+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
 let controls='';if(role==='csr'){controls='<div class="field"><label>Customer approval</label><select id="approval">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.approval?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('approval','Save approval')+'</div><div class="field"><label>Materials</label><select id="materials">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.materials?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('materials','Save materials')+'</div>'+action('advance','Advance workflow')}
 if(role==='shop'){controls='<div class="field"><label>Bay number</label><input id="start" type="number" min="1" max="4" value="1">'+action('start','Start repair')+'</div><div class="field"><label>Revised remaining repair days</label><input id="found_work" type="number" min="1" max="60" value="'+v.repair_days+'">'+action('found_work','Record found work')+'</div>'+action('advance','Complete current stage')}
 if(role==='scheduler'){controls='<div class="field"><label>Committed outbound day (blank clears)</label><input id="commit" type="number" min="0" max="365" value="'+esc(v.committed_day??'')+'">'+action('commit','Save commitment')+'</div><div class="field"><label>Priority 0–5</label><input id="priority" type="number" min="0" max="5" value="'+v.priority+'">'+action('priority','Save priority')+'</div>'}
+if(role==='scheduler'&&ready(v)){
+  controls='<section aria-labelledby="hold-title"><h2 id="hold-title">Hypothetical materials hold</h2>'+
+    '<p id="hold-help">Preview only. Materials stay pending through the planning horizon.</p>'+
+    '<button type="button" id="preview-hold" aria-describedby="hold-help" aria-controls="hold-result">Preview materials hold</button>'+
+    '<div id="hold-result" role="status"></div></section>'+controls;
+}
 if(['csr','shop','scheduler'].includes(role))controls+='<div class="field"><label>Shared note</label><input id="note" maxlength="1000" value="'+esc(v.note)+'">'+action('note','Save note')+'</div>';
 $('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · '+esc(stage(v))+'</p><p class="muted">Version '+v.version+' · '+v.repair_days+' modeled repair days</p><p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+controls+'<h2 style="margin-top:24px">Activity</h2><ul>'+w.audit.filter(a=>a.visit_id===v.id).slice(-8).reverse().map(a=>'<li>'+esc(a.role+' · '+a.action+' · '+a.at)+'</li>').join('')+'</ul>'}
-document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){force=$('force').value;plan=await api('/api/plan?facility='+encodeURIComponent(facility)+(force?'&force='+force:''));if(plan.proposed.revision!==w.revision){plan=null;throw Error('Workspace changed; rerun scenario')}renderPlan()}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){force=$('force').value;plan=await api('/api/plan?facility='+encodeURIComponent(facility)+(force?'&force='+force:''));if(plan.proposed.revision!==w.revision){plan=null;throw Error('Workspace changed; rerun scenario')}renderPlan()}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
 $('facility').addEventListener('change',()=>{facility=$('facility').value;selected=null;force='';plan=null;render()});
 document.addEventListener('change',e=>{if(e.target.id==='search'){search=e.target.value;renderWork()}if(e.target.id==='force')force=e.target.value});
 refresh(true);setInterval(()=>{if(!document.activeElement.matches('input,select'))refresh()},2500);
