@@ -1,0 +1,134 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage { Intake, Inspection, Estimate, AwaitingApproval, Cleaning, Ready, Repair, Quality, Disposition, Closed }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Gate { Unknown, Pending, Confirmed }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Visit {
+    pub id: u64, pub car: String, pub facility: String, pub customer: String,
+    pub stage: Stage, pub approval: Gate, pub materials: Gate,
+    pub repair_days: u32, pub priority: u32, pub age_days: u32,
+    pub committed_day: Option<u32>, pub bay: Option<u32>, pub note: String,
+    pub version: u64,
+}
+impl Visit {
+    pub fn ready(&self) -> bool {
+        self.stage == Stage::Ready && self.approval == Gate::Confirmed
+            && self.materials == Gate::Confirmed
+    }
+    pub fn blockers(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.approval != Gate::Confirmed { v.push("Customer approval unconfirmed"); }
+        if self.materials != Gate::Confirmed { v.push("Materials unconfirmed"); }
+        if !matches!(self.stage, Stage::Ready | Stage::Repair) { v.push("Pre-repair workflow incomplete"); }
+        v
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Facility { pub name: String, pub bays: u32, pub crews: u32 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Audit { pub revision: u64, pub visit_id: u64, pub role: String, pub action: String, pub at: String }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Workspace {
+    pub revision: u64, pub anchor: String, pub facilities: Vec<Facility>,
+    pub visits: Vec<Visit>, pub audit: Vec<Audit>,
+}
+#[derive(Debug, Deserialize)]
+pub struct Command {
+    pub visit_id: u64, pub expected_version: u64, pub role: String,
+    pub action: String, pub value: Option<String>,
+}
+impl Workspace {
+    pub fn apply(&mut self, c: Command) -> Result<(), String> {
+        let i = self.visits.iter().position(|v| v.id == c.visit_id).ok_or("Unknown visit")?;
+        let mut next = self.visits[i].clone();
+        if next.version != c.expected_version { return Err("Stale visit; refresh before retrying".into()); }
+        let value = c.value.as_deref().unwrap_or("");
+        let gate = || match value { "confirmed" => Ok(Gate::Confirmed), "pending" => Ok(Gate::Pending), "unknown" => Ok(Gate::Unknown), _ => Err("Invalid gate") };
+        match (c.role.as_str(), c.action.as_str()) {
+            ("csr", "approval") if !matches!(next.stage, Stage::Repair | Stage::Quality | Stage::Disposition | Stage::Closed) => next.approval = gate()?,
+            ("csr", "materials") if !matches!(next.stage, Stage::Repair | Stage::Quality | Stage::Disposition | Stage::Closed) => next.materials = gate()?,
+            ("csr", "advance") => next.stage = match next.stage {
+                Stage::Intake => Stage::Inspection, Stage::Inspection => Stage::Estimate,
+                Stage::Estimate => Stage::AwaitingApproval,
+                Stage::AwaitingApproval if next.approval == Gate::Confirmed => Stage::Cleaning,
+                Stage::Disposition => Stage::Closed, _ => return Err("CSR transition not permitted".into()),
+            },
+            ("shop", "advance") => next.stage = match next.stage {
+                Stage::Cleaning => Stage::Ready,
+                Stage::Repair => { next.bay = None; Stage::Quality },
+                Stage::Quality => Stage::Disposition, _ => return Err("Shop transition not permitted".into()),
+            },
+            ("shop", "start") if next.ready() => {
+                let bay: u32 = value.parse().map_err(|_| "Invalid bay")?;
+                let f = self.facilities.iter().find(|f| f.name == next.facility).ok_or("Unknown facility")?;
+                if bay == 0 || bay > f.bays { return Err("Bay out of range".into()); }
+                let active: Vec<_> = self.visits.iter().filter(|v| v.facility == next.facility && v.stage == Stage::Repair).collect();
+                if active.len() >= f.crews as usize || active.iter().any(|v| v.bay == Some(bay)) {
+                    return Err("Bay or crew unavailable".into());
+                }
+                next.bay = Some(bay); next.stage = Stage::Repair;
+            },
+            ("shop", "found_work") if next.stage == Stage::Repair => {
+                let days: u32 = value.parse().map_err(|_| "Invalid remaining duration")?;
+                if !(1..=60).contains(&days) { return Err("Remaining days must be 1–60".into()); }
+                next.repair_days = days;
+            },
+            ("scheduler", "commit") if next.stage != Stage::Closed => {
+                next.committed_day = if value.is_empty() { None } else {
+                    let day: u32 = value.parse().map_err(|_| "Invalid outbound day")?;
+                    if day > 365 { return Err("Day must be 0–365".into()); } Some(day)
+                };
+            },
+            ("scheduler", "priority") => {
+                let p: u32 = value.parse().map_err(|_| "Invalid priority")?;
+                if p > 5 { return Err("Priority must be 0–5".into()); } next.priority = p;
+            },
+            ("csr" | "scheduler" | "shop", "note") => {
+                if value.chars().count() > 1000 { return Err("Note exceeds 1000 characters".into()); }
+                next.note = value.to_string();
+            },
+            _ => return Err("Action not allowed for this role or current stage".into()),
+        }
+        next.version += 1;
+        self.revision += 1;
+        self.visits[i] = next;
+        self.audit.push(Audit { revision: self.revision, visit_id: c.visit_id, role: c.role, action: c.action, at: chrono::Utc::now().to_rfc3339() });
+        Ok(())
+    }
+}
+pub fn demo() -> Workspace {
+    let facilities = ["Thornfield", "Harwick", "Delverton"].iter().map(|n| Facility { name: n.to_string(), bays: 4, crews: 3 }).collect::<Vec<_>>();
+    let mut visits = Vec::new();
+    for (fi, f) in facilities.iter().enumerate() {
+        for j in 0..18 {
+            let id = (fi * 18 + j + 1) as u64;
+            let stage = match j { 0..=1 => Stage::Repair, 2..=7 => Stage::Ready, 8..=10 => Stage::AwaitingApproval, 11..=12 => Stage::Cleaning, 13 => Stage::Quality, 14 => Stage::Disposition, 15 => Stage::Intake, 16 => Stage::Inspection, _ => Stage::Estimate };
+            let approval = if matches!(stage, Stage::Repair | Stage::Ready | Stage::Cleaning | Stage::Quality | Stage::Disposition) { Gate::Confirmed } else { Gate::Pending };
+            let materials = if j == 5 || j == 9 { Gate::Pending } else if j >= 15 { Gate::Unknown } else { Gate::Confirmed };
+            visits.push(Visit { id, car: format!("DEMO {:06}", 120000 + id), facility: f.name.clone(), customer: ["Atlas", "Meridian", "Northstar"][j % 3].into(), stage, approval, materials,
+                repair_days: (j % 5 + 2) as u32, priority: (j % 4) as u32, age_days: (j * 3 + 4) as u32,
+                committed_day: if j % 4 == 0 { Some((j + 5) as u32) } else { None }, bay: if j < 2 { Some(j as u32 + 1) } else { None },
+                note: if j == 5 { "Waiting for material confirmation".into() } else { String::new() }, version: 0 });
+        }
+    }
+    Workspace { revision: 0, anchor: chrono::Utc::now().date_naive().to_string(), facilities, visits, audit: vec![] }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn stale_and_occupied_rejected() {
+        let mut w = demo();
+        let command = |version, bay: &str| Command { visit_id: 3, expected_version: version, role: "shop".into(), action: "start".into(), value: Some(bay.into()) };
+        assert!(w.apply(command(0,"1")).is_err());
+        assert!(w.apply(command(0,"3")).is_ok());
+        assert!(w.apply(command(0,"4")).is_err());
+    }
+    #[test] fn blocked_cannot_start() {
+        let mut w=demo();
+        assert!(w.apply(Command { visit_id: 6, expected_version: 0, role: "shop".into(), action: "start".into(), value: Some("3".into()) }).is_err());
+    }
+}
