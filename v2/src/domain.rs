@@ -20,6 +20,12 @@ impl Visit {
             && self.materials == Gate::Confirmed
     }
     pub fn blockers(&self) -> Vec<&'static str> {
+        match self.stage {
+            Stage::Quality => return vec!["Post-repair quality stage; repair bay released"],
+            Stage::Disposition => return vec!["Post-repair disposition; outbound movement unverified"],
+            Stage::Closed => return Vec::new(),
+            _ => {}
+        }
         let mut v = Vec::new();
         if self.approval != Gate::Confirmed { v.push("Customer approval unconfirmed"); }
         if self.materials != Gate::Confirmed { v.push("Materials unconfirmed"); }
