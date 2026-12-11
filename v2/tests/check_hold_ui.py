@@ -1,0 +1,115 @@
+"""Drive the served scheduling workstation with an installed ChromeDriver."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+def wait_for(check, description):
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.08)
+    raise AssertionError("Timed out waiting for " + description)
+
+
+def exercise(driver_url, profile):
+    http = build_opener(ProxyHandler({}))
+
+    def call(method, path, data=None):
+        body = None if data is None else json.dumps(data).encode()
+        req = Request(driver_url + path, body, {"Content-Type": "application/json"}, method=method)
+        with http.open(req, timeout=15) as response:
+            return json.load(response)["value"]
+
+    def available():
+        try:
+            return call("GET", "/status")["ready"]
+        except URLError:
+            return False
+
+    wait_for(available, "ChromeDriver")
+    options = {"args": ["--headless=new", "--disable-background-networking", "--no-first-run",
+                        "--user-data-dir=" + profile]}
+    session = call("POST", "/session", {"capabilities": {"alwaysMatch": {
+        "browserName": "chrome", "goog:chromeOptions": options}}})
+    path = "/session/" + session["sessionId"]
+
+    def js(script):
+        return call("POST", path + "/execute/sync", {"script": script, "args": []})
+
+    def click(selector):
+        element = call("POST", path + "/element", {"using": "css selector", "value": selector})
+        call("POST", path + "/element/" + element["element-6066-11e4-a52e-4f735466cecf"] + "/click", {})
+
+    def status():
+        return js("return document.querySelector('#hold-result')?.textContent || ''")
+
+    try:
+        call("POST", path + "/url", {"url": "http://127.0.0.1:8080/"})
+        wait_for(lambda: js("return !!document.querySelector('[data-id=\"8\"]')"), "visit register")
+        click('[data-id="1"]')
+        assert not js("return !!document.querySelector('#preview-hold')")
+        click('[data-id="8"]')
+        assert "planning horizon" in js("return document.querySelector('#hold-help').textContent")
+        js("""window.holdRequests = [];
+              const original = window.fetch.bind(window);
+              window.fetch = (url, opts) => {
+                window.holdRequests.push([String(url), opts?.method || 'GET']);
+                return original(url, opts);
+              };""")
+        click("#preview-hold")
+        wait_for(lambda: "Materials unconfirmed" in status(), "live hold result")
+        result = status()
+        assert all(text in result for text in ("Baseline", "With hold", "Bay", "Unscheduled", "DEMO 120008"))
+        requests = js("return window.holdRequests")
+        assert ["/api/scenarios/materials-hold?facility=Thornfield&visit_id=8", "GET"] in requests
+        assert all(method == "GET" for _, method in requests)
+
+        # Only the fault cases intercept responses. The comparison above used Axum.
+        js("""const original = window.fetch.bind(window);
+              window.fetch = async (url, opts) => {
+                if (!String(url).includes('/materials-hold')) return original(url, opts);
+                if (window.holdFault === 'error') return new Response('Scenario unavailable', {status: 503});
+                const data = await (await original(url, opts)).json();
+                data.hypothetical.revision++;
+                return new Response(JSON.stringify(data));
+              };""")
+        click("#preview-hold")
+        wait_for(lambda: "Workspace changed" in status(), "stale response rejection")
+        assert "Baseline" not in status()
+        js("window.holdFault = 'error'")
+        click("#preview-hold")
+        wait_for(lambda: "Preview unavailable" in status(), "server error feedback")
+        assert "Baseline" not in status()
+        click('[data-role="csr"]')
+        assert not js("return !!document.querySelector('#preview-hold')")
+        print("Chrome hold preview passed: real GET and placements, eligibility, role, stale revision, HTTP error")
+    finally:
+        call("DELETE", path)
+
+
+if __name__ == "__main__":
+    driver = shutil.which("chromedriver")
+    if driver:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with tempfile.TemporaryDirectory() as profile:
+            process = subprocess.Popen([driver, "--port=" + str(port)], stdout=subprocess.DEVNULL)
+            try:
+                exercise("http://127.0.0.1:" + str(port), profile)
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+    elif os.environ.get("GITHUB_ACTIONS"):
+        raise RuntimeError("ChromeDriver unavailable on the browser-test runner")
+    else:
+        print("Browser check skipped: ChromeDriver unavailable")
