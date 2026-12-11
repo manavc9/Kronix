@@ -159,7 +159,7 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert!(validation.success(), "materials hold validation failed");
 
     drop(server);
-    let _restarted = Server::start(&db);
+    let restarted = Server::start(&db);
     assert_eq!(get(workspace), accepted);
     assert_eq!(get(plan), released);
 
@@ -170,6 +170,10 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .status()
         .expect("python3 required for scheduler UI checks");
     assert!(browser.success(), "scheduler UI check failed");
+    let after_browser = get(workspace);
+    drop(restarted);
+    let _restored = Server::start(&db);
+    assert_eq!(get(workspace), after_browser);
     check_post_repair_lifecycle();
 }
 
