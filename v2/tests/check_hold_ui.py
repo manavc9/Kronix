@@ -1,4 +1,5 @@
 """Drive the served scheduling workstation with an installed ChromeDriver."""
+import copy
 import json
 import os
 import shutil
@@ -8,6 +9,10 @@ import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
+
+
+from validate_plan import validate_plan
+from check_materials_hold import placements
 
 
 def wait_for(check, description):
@@ -55,6 +60,70 @@ def exercise(driver_url, profile):
     try:
         call("POST", path + "/url", {"url": "http://127.0.0.1:8080/"})
         wait_for(lambda: js("return !!document.querySelector('[data-id=\"8\"]')"), "visit register")
+        def read_api(route):
+            with http.open("http://127.0.0.1:8080" + route, timeout=5) as response:
+                return json.load(response)
+
+        workspace_before = read_api("/api/workspace")
+        ordinary = read_api("/api/plan?facility=Thornfield")
+        crew_route = "/api/scenarios/one-fewer-crew?facility=Thornfield"
+        click("#preview-crew")
+        wait_for(lambda: js("return !!document.querySelector('#crew-result tbody')"), "crew preview")
+        comparison = read_api(crew_route)
+        baseline, reduced = comparison["baseline"], comparison["hypothetical"]
+        assert baseline == ordinary["baseline"]
+        validate_plan(workspace_before, "Thornfield", baseline)
+        alternate = copy.deepcopy(workspace_before)
+        facility = next(f for f in alternate["facilities"] if f["name"] == "Thornfield")
+        assert comparison["baseline_crews"] == facility["crews"] == 3
+        facility["crews"] -= 1
+        assert comparison["hypothetical_crews"] == facility["crews"]
+        validate_plan(alternate, "Thornfield", reduced)
+        assert baseline["revision"] == reduced["revision"] == workspace_before["revision"]
+        assert [r for r in baseline["rows"] if r["fixed"]] == [r for r in reduced["rows"] if r["fixed"]]
+
+        def placement_text(slot):
+            if slot is None:
+                return "Unscheduled"
+            return f"Bay {slot['bay']}, day {slot['start']} to {slot['end']} (end exclusive)"
+
+        before, after = placements(baseline), placements(reduced)
+        names = {v["id"]: v["car"] for v in workspace_before["visits"]}
+        reasons = {e["visit_id"]: e["reason"] for e in reduced["exceptions"]}
+        expected, rendered = [], []
+        for i in sorted(before.keys() | after.keys()):
+            if before.get(i) != after.get(i):
+                expected.append({"visit_id": i, "before": before.get(i), "after": after.get(i)})
+                label = placement_text(after.get(i))
+                if i not in after:
+                    label += " — " + reasons[i]
+                rendered.append([names[i], placement_text(before.get(i)), label])
+        assert len(expected) >= 2 and comparison["changes"] == expected
+        assert js("""return Array.from(document.querySelectorAll('#crew-result tbody tr'),
+                     tr => Array.from(tr.cells, cell => cell.innerText))""") == rendered
+        assert read_api(crew_route) == comparison
+        assert read_api("/api/workspace") == workspace_before
+        assert read_api("/api/plan?facility=Thornfield") == ordinary
+        print("Chrome crew reduction 3 -> 2; verified changed rows:", json.dumps(expected))
+
+        js("""window.beforeCrewFault = window.fetch;
+              window.fetch = async (url, opts) => {
+                if (!String(url).includes('/one-fewer-crew')) return window.beforeCrewFault(url, opts);
+                if (window.crewError) return new Response('Synthetic failure', {status:503});
+                const data = await (await window.beforeCrewFault(url, opts)).json();
+                data.hypothetical.revision++;
+                return new Response(JSON.stringify(data));
+              };""")
+        click("#preview-crew")
+        wait_for(lambda: js("return document.querySelector('#crew-result').innerText.includes('Workspace changed')"),
+                 "stale crew preview")
+        js("window.crewError = true")
+        click("#preview-crew")
+        wait_for(lambda: js("return document.querySelector('#crew-result').innerText.includes('Crew preview unavailable')"),
+                 "failed crew preview")
+        assert not js("return !!document.querySelector('#crew-result table')")
+        js("window.fetch = window.beforeCrewFault")
+
         click('[data-id="1"]')
         assert not js("return !!document.querySelector('#preview-hold')")
         click('[data-id="8"]')
