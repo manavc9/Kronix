@@ -47,11 +47,21 @@ async fn materials_hold(State(s): State<Shared>, Query(q): Query<HoldQuery>)
     scenario::materials_hold(snapshot, &q.facility, q.visit_id).map(Json).map_err(bad)
 }
 
+#[derive(Deserialize)]
+struct FacilityQuery { facility: String }
+
+async fn one_fewer_crew(State(s): State<Shared>, Query(q): Query<FacilityQuery>)
+    -> Result<Json<scenario::CrewReduction>, ApiError>
+{
+    let snapshot = s.lock().map_err(err)?.workspace.clone();
+    scenario::one_fewer_crew(&snapshot, &q.facility).map(Json).map_err(bad)
+}
+
 async fn health()->impl IntoResponse{(StatusCode::OK,"ok")}
 #[tokio::main]async fn main()->Result<(),Box<dyn std::error::Error>>{
  let db=std::env::var_os("KRONIX_DB").map(PathBuf::from).unwrap_or_else(||"kronix-demo.db".into());
  let state=Arc::new(Mutex::new(Store::open(db)?));
- let app=Router::new().route("/",get(home)).route("/health",get(health)).route("/api/workspace",get(workspace)).route("/api/command",post(command)).route("/api/plan",get(plan)).route("/api/scenarios/materials-hold",get(materials_hold)).with_state(state);
+ let app=Router::new().route("/",get(home)).route("/health",get(health)).route("/api/workspace",get(workspace)).route("/api/command",post(command)).route("/api/plan",get(plan)).route("/api/scenarios/materials-hold",get(materials_hold)).route("/api/scenarios/one-fewer-crew",get(one_fewer_crew)).with_state(state);
  // Deliberately loopback-only: demo roles are not authenticated identities.
  let listener=tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
  println!("Kronix demo: http://127.0.0.1:8080");
