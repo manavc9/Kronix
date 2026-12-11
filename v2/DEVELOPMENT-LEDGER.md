@@ -61,3 +61,8 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - No main change or deployment. Next: verify integrated CI and assess the next bounded workflow against existing domain rules.
 
 - Integrated KRX-007 head `48e525b` passed [CI 48828552632](https://github.com/manavc9/Kronix/actions/runs/48828552632): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-008 · 2026-12-11 UTC · Read-only crew disruption impact
+- Integrated `62f419be213d1dc034ecf0bf65e80873c920989f`. Scheduling now compares ordinary placements with a hypothetical one-crew reduction across the existing 60-day model. Displays all changed repair slots and available deferral reasons; cannot reduce staffing below the existing fixed workload. No changes to actual visits, audit, or ordinary plan.
+- Independently reviewed the snapshot-only GET, fixed-occupancy constraint, and browser assertions. Fictional Thornfield went from three crews to two, changing six future placements while both active repairs retained their bays and dates. Browser regression validates both plans and each displayed difference, repeatability, stale and failed responses, and unchanged workspace and ordinary plan. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48850576139) passed Rust tests, required browser and 15 validator checks, build, and HTTP smoke. Exact integrated-head CI pending.
+- Limits: constant facility capacity across the horizon; no shift-level availability or trade qualifications. No main change or deployment. Next: verify integrated CI and advance the next bounded scheduler decision workflow.
