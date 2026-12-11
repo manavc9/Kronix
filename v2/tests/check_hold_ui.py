@@ -111,6 +111,49 @@ def exercise(driver_url, profile):
                      tr => Array.from(tr.cells, cell => cell.innerText))""") == expected_rows
         print("Chrome next-bay priority; selected first, then all other changed future repairs:", expected_rows)
 
+        expected_brief = [
+            f"Next-bay priority preview · Thornfield · workspace revision {priority['baseline']['revision']}",
+            "Selected: DEMO 120008 · Moves to first",
+            f"Modeled repair placements. Day 0: {workspace_before['anchor']}. Active repairs stay fixed.",
+            "First future repair is ordered by start day, then bay number.",
+            "Car | Baseline | Priority preview",
+            *[" | ".join(row) for row in expected_rows],
+        ]
+        assert js("return document.querySelector('#priority-brief').value").splitlines() == expected_brief
+        click("#priority-brief")
+        assert js("""const field=document.activeElement; field.select();
+                     return field.readOnly && field.selectionEnd-field.selectionStart===field.value.length""")
+        assert read_api("/api/workspace") == workspace_before
+        assert read_api("/api/plan?facility=Thornfield") == ordinary
+        click('#force option[value=""]')
+        assert not js("return !!document.querySelector('#priority-brief')")
+        click("#run")
+        wait_for(lambda: js("return !!document.querySelector('#scenario .metrics')"), "baseline comparison")
+        assert not js("return !!document.querySelector('#priority-brief')")
+
+        # Simulate an old response, then an unhonored priority. Neither supplies a brief.
+        click('#force option[value="8"]')
+        js("""window.priorityFetch=window.fetch;
+              window.fetch=async (url,opts)=>{
+                const response=await window.priorityFetch(url,opts);
+                if(!String(url).startsWith('/api/plan?'))return response;
+                const data=await response.json();
+                if(window.unhonoredPriority)data.forced_applied=false;
+                else data.proposed.revision++;
+                return new Response(JSON.stringify(data));
+              };""")
+        click("#run")
+        wait_for(lambda: js("return document.querySelector('#scenario').innerText.includes('Workspace changed')"),
+                 "stale comparison rejected")
+        assert not js("return !!document.querySelector('#priority-brief')")
+        js("window.unhonoredPriority=true")
+        click("#run")
+        wait_for(lambda: js("return document.querySelector('#priority-outcome')?.innerText.includes('could not be honored')"),
+                 "unhonored priority feedback")
+        assert not js("return !!document.querySelector('#priority-brief')")
+        js("window.fetch=window.priorityFetch")
+        print("Chrome decision brief matched the snapshot, priority outcome and every verified placement row.")
+
         # An invalid selection sent by an outdated client must reach the real API rejection path.
         js("""const select=document.querySelector('#force');
               select.add(new Option('Synthetic invalid selection','1'));""")
@@ -119,6 +162,7 @@ def exercise(driver_url, profile):
         click("#run")
         wait_for(lambda: js("return document.querySelector('#scenario').innerText.includes('not confirmed ready')"),
                  "ineligible priority rejected")
+        assert not js("return !!document.querySelector('#priority-brief')")
         assert not js("return !!document.querySelector('#next-bay')")
         assert read_api("/api/workspace") == workspace_before
         assert read_api("/api/plan?facility=Thornfield") == ordinary
