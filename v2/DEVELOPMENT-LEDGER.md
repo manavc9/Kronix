@@ -68,3 +68,8 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 - Limits: constant facility capacity across the horizon; no shift-level availability or trade qualifications. No main change or deployment. Next: verify integrated CI and advance the next bounded scheduler decision workflow.
 
 - Integrated KRX-008 head `80603f6` passed [CI 48850862038](https://github.com/manavc9/Kronix/actions/runs/48850862038): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-009 · 2026-12-11 UTC · Next-bay priority decision
+- Integrated `6f09bccca0fa635d76eb0e2fd45c10eb49af252e`. The existing priority preview now tells whether the selected car moves to first among future repairs, was already first, or the request could not be honored. It displays all affected future placements, including bay-only moves, while separating estimated ship-ready days from repair dates.
+- Independently reviewed revision and outstanding-request guards, placement comparison, and served Chrome assertions. Fictional DEMO 120008 changed from bay 1 [2, 6) to bay 3 [0, 4); four other visits changed and active occupancy did not. An invalid selection visibly cleared the previous result and the actual workspace and ordinary plan were unchanged. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48872149908) passed Rust tests, browser/validator tests, build and HTTP smoke. Integrated-head CI to verify separately.
+- Limits: no new solver, forecast, write action or real commitment. The fixture covers the invalid selection, not a valid selection whose request could not be honored. No main change or deployment. Next: verify integrated CI, then strengthen end-to-end decision proof or address a material acceptance gap within authorized scope.
