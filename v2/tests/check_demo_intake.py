@@ -88,6 +88,7 @@ def check_intake(click, js, read_api, wait_for):
     assert next(v for v in closed["visits"] if v["id"] == first)["stage"] == "closed"
     wait_for(lambda: js("return document.querySelector('#status').textContent") ==
              f"Connected · revision {closed['revision']}", "closed visit revision")
+    assert not js(f"""return !!document.querySelector('#csr-queue button[data-id="{first}"]')""")
     click("#facility option:first-child")
     returned = arrival("Thornfield", 5)
     assert returned > first
