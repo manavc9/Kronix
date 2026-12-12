@@ -190,6 +190,8 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert_eq!(get(workspace), before_restart);
     assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
+    drop(_restored);
+    replay_fragmented_horizon(initial, &dir.0);
 }
 
 fn check_post_repair_lifecycle() {
@@ -307,4 +309,41 @@ fn check_seeded_intake() {
     assert!(contains_visit(&plan["proposed"]["rows"], &json!(16)));
     assert!(!contains_visit(&plan["proposed"]["exceptions"], &json!(16)));
     assert_eq!(get(workspace), state);
+}
+
+fn replay_fragmented_horizon(mut seed: Value, dir: &Path) {
+    seed["facilities"].as_array_mut().unwrap().truncate(1);
+    seed["facilities"][0]["bays"] = json!(1);
+    seed["facilities"][0]["crews"] = json!(1);
+    let visits = seed["visits"].as_array_mut().unwrap();
+    visits.retain(|v| matches!(v["id"].as_u64(), Some(1 | 3 | 4 | 5)));
+    for v in visits {
+        let (days, due) = match v["id"].as_u64().unwrap() {
+            1 => (2, 5), 3 => (10, 15), 4 => (35, 44), 5 => (20, 60), _ => unreachable!(),
+        };
+        v["repair_days"] = json!(days);
+        v["committed_day"] = json!(due);
+    }
+    // Load only this fictional fixture into a separate temporary preview database.
+    let db = dir.join("fragmented.db");
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection.execute_batch("CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)").unwrap();
+    connection.execute("INSERT INTO workspace VALUES (1, ?1)", [seed.to_string()]).unwrap();
+    drop(connection);
+
+    let _server = Server::start(&db);
+    let snapshot = get("/api/workspace");
+    assert_eq!(snapshot, seed);
+    let plan_route = "/api/plan?facility=Thornfield";
+    let baseline = get(plan_route);
+    let shocks: Vec<_> = [3, 4].iter().map(|id| {
+        get(&format!("/api/scenarios/materials-hold?facility=Thornfield&visit_id={id}"))
+    }).collect();
+    let input = dir.join("fragmented-replay.json");
+    fs::write(&input, serde_json::to_vec(&(&snapshot, &baseline["baseline"], shocks)).unwrap()).unwrap();
+    let status = Command::new("python3").args(["-B", "tests/fragmented_replay.py"])
+        .arg(input).current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
+    assert!(status.success(), "fragmented-horizon replay failed");
+    assert_eq!(get("/api/workspace"), snapshot);
+    assert_eq!(get(plan_route), baseline);
 }
