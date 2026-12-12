@@ -438,6 +438,62 @@ def exercise(driver_url, profile):
         assert workspace() == updated
         print(f"Shop remaining days 2 -> 9 in bay 1; scheduler baseline for DEMO 120026: {old_slot} -> {new_slot}.")
         check_intake(click, js, read_api, wait_for)
+
+        # Harwick includes extended active work, a closed dated visit and unplaced work.
+        manager_snapshot = workspace()
+        js("""window.managerFetch = window.fetch; window.managerRequests = [];
+              window.fetch = async (url, opts) => {
+                window.managerRequests.push([String(url), opts?.method || 'GET']);
+                if (!String(url).startsWith('/api/plan?') || !window.managerFault)
+                    return window.managerFetch(url, opts);
+                if (window.managerFault === 'failure') return new Response('Synthetic failure', {status:503});
+                const data = await (await window.managerFetch(url, opts)).json();
+                data.baseline.revision++;
+                return new Response(JSON.stringify(data));
+              };""")
+        click('[data-role="control"]')
+        click('#facility option:nth-child(2)')
+        wait_for(lambda: js("return document.querySelector('#commitment-result')?.innerText.includes('Harwick · workspace')"),
+                 "Harwick commitment view")
+        served = read_api("/api/plan?facility=Harwick")["baseline"]
+        assert served["revision"] == manager_snapshot["revision"]
+        slots = {r["visit_id"]: r for r in served["rows"]}
+        reasons = {e["visit_id"]: e["reason"] for e in served["exceptions"]}
+        dated = sorted((v for v in manager_snapshot["visits"]
+                        if v["facility"] == "Harwick" and v["committed_day"] is not None),
+                       key=lambda v: (v["committed_day"], v["id"]))
+        expected_rows = []
+        totals = {"Modeled on time": 0, "Modeled late": 0, "Unplaced": 0}
+        for v in dated:
+            slot = slots.get(v["id"])
+            if slot:
+                estimate = slot["end"] + 2
+                outcome = "Modeled late" if estimate > v["committed_day"] else "Modeled on time"
+                evidence_text = f"Bay {slot['bay']}"
+            else:
+                estimate, outcome = "Unknown", "Unplaced"
+                evidence_text = reasons.get(v["id"], "No placement or reason recorded")
+            totals[outcome] += 1
+            expected_rows.append([f"{v['car']} · visit {v['id']}", v["stage"].replace("_", " "),
+                                  str(v["committed_day"]), str(estimate), outcome, evidence_text])
+        assert all(totals.values()) and any(v["stage"] == "closed" for v in dated)
+        assert js("""return Array.from(document.querySelectorAll('#commitment-result tbody tr'),
+                         row=>Array.from(row.cells, cell=>cell.textContent))""") == expected_rows
+        expected_counts = f"{len(dated)} dated commitments · " + " · ".join(f"{k}: {n}" for k,n in totals.items())
+        assert js("return document.querySelector('#commitment-counts').textContent") == expected_counts
+        for fault, message in (("stale", "Workspace changed"), ("failure", "Commitment view unavailable")):
+            js(f"window.managerFault='{fault}'")
+            click("#refresh-commitments")
+            wait_for(lambda: js("return document.querySelector('#commitment-result').innerText").startswith(message),
+                     message)
+            assert not js("return !!document.querySelector('#commitment-counts, #commitment-result table')")
+        js("window.managerFault=null")
+        click("#refresh-commitments")
+        wait_for(lambda: js("return document.querySelector('#commitment-counts')?.textContent") == expected_counts,
+                 "restored commitment view")
+        assert all(method == "GET" for _, method in js("return window.managerRequests"))
+        assert workspace() == manager_snapshot
+        print("Chrome Control tower Harwick:", expected_counts, "; closed, stale, failure and no-write checks passed.")
     finally:
         call("DELETE", path)
 
