@@ -1,0 +1,27 @@
+name: Kronix v2
+on:
+  push:
+    paths: ['v2/**', '.github/workflows/kronix-v2.yml']
+  pull_request:
+    paths: ['v2/**', '.github/workflows/kronix-v2.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+      - run: cargo build
+      - name: HTTP smoke test
+        run: |
+          KRONIX_DB=/tmp/kronix-ci.db cargo run > /tmp/kronix.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/api/workspace | python -c 'import json,sys; assert len(json.load(sys.stdin)["visits"]) == 54'
+          curl -fsS 'http://127.0.0.1:8080/api/plan?facility=Thornfield&force=8' | python -c 'import json,sys; assert json.load(sys.stdin)["forced_applied"]'

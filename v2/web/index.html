@@ -1,0 +1,228 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kronix | Operations intelligence</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#182536;font:14px system-ui,sans-serif}header{background:#142437;color:white;padding:18px 28px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}header strong{font-size:22px;letter-spacing:2px}header small{color:#9fb4c9}select,input,button{font:inherit;border:1px solid #cbd5df;border-radius:7px;padding:9px 12px;background:white;color:#182536}button{cursor:pointer}button.primary{background:#087c77;color:white;border:0}button:disabled{opacity:.5;cursor:default}main{max-width:1500px;margin:auto;padding:24px}nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}nav button.active{background:#18354b;color:white}h1{font-size:28px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}p{line-height:1.5}.muted{color:#65768a}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}.metric,.panel{background:white;border:1px solid #e0e6ec;border-radius:12px;padding:18px;box-shadow:0 2px 5px #14243708}.metric b{display:block;font-size:30px;margin-top:8px}.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:16px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #e7edf2}th{font-size:11px;text-transform:uppercase;color:#65768a}tr.selected{background:#e5f5f3}td button{padding:5px 8px}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#e8eef5;font-size:12px}.ready{background:#d9f3e7;color:#176345}.warn{background:#fff1d7;color:#80530a}.field{display:grid;gap:7px;margin:12px 0}.field input,.field select{width:100%}.actions{display:flex;flex-wrap:wrap;gap:8px}.timeline{min-width:680px}.lane{display:grid;grid-template-columns:75px 1fr;align-items:center;margin:8px 0}.track{position:relative;height:42px;background:repeating-linear-gradient(to right,#edf1f5 0,#edf1f5 calc(100% / 30 - 1px),#d9e0e7 calc(100% / 30 - 1px),#d9e0e7 calc(100% / 30));border-radius:5px}.bar{position:absolute;height:32px;top:5px;background:#087c77;color:white;border-radius:5px;padding:6px 4px;overflow:hidden;white-space:nowrap;font-size:11px}.bar.fixed{background:#385877}.bar.late{outline:2px solid #c44235}.notice{background:#fff5df;padding:12px;border-radius:8px;margin:12px 0}.error{color:#a52525}#status{margin-left:auto;font-size:12px}#detail{position:sticky;top:10px;align-self:start}ul{padding-left:20px}li{margin:7px 0}@media(max-width:900px){.layout{grid-template-columns:1fr}#detail{position:static}main{padding:14px}}:focus-visible{outline:3px solid #368bd6;outline-offset:2px}
+</style></head><body><header><strong>KRONIX</strong><small>OPERATIONS INTELLIGENCE / DEMO</small><label>Facility <select id="facility"></select></label><span id="status" role="status">Connecting…</span></header><main><h1 id="heading">Operations control tower</h1><p class="muted">One shared car record. Readiness before scheduling. Exceptions before surprises.</p><nav id="nav"></nav><div id="metrics" class="metrics"></div><div id="error" class="error" role="alert"></div><div class="layout"><section id="work" class="panel"></section><aside id="detail" class="panel"></aside></div></main><script>
+'use strict';
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let w=null,role='scheduler',facility='',selected=null,force='',plan=null,loading=false,search='';
+const roles={scheduler:'Scheduling',csr:'Customer service',shop:'Shop floor',control:'Control tower',integrations:'Integrations'};
+const ready=v=>v.stage==='ready'&&v.approval==='confirmed'&&v.materials==='confirmed';
+const stage=v=>v.stage.replaceAll('_',' ');
+const cars=()=>w.visits.filter(v=>v.facility===facility&&v.stage!=='closed');
+async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error(await r.text());return r.json()}
+function error(e){$('error').textContent=e.message||String(e)}
+async function refresh(initial=false){if(loading)return;loading=true;try{const next=await api('/api/workspace');if(initial||!w||next.revision!==w.revision){const hadPreview=Boolean($('hold-result')?.textContent);w=next;if(!facility)facility=w.facilities[0].name;$('facility').innerHTML=w.facilities.map(f=>'<option>'+esc(f.name)+'</option>').join('');$('facility').value=facility;plan=null;render();if(hadPreview&&$('hold-result'))$('hold-result').textContent='Workspace changed. Run a new preview.';} $('status').textContent='Connected · revision '+w.revision;}catch(e){error(e);priorityRequest++;plan=null;if($('scenario'))$('scenario').replaceChildren();if($('hold-result')){$('hold-result').replaceChildren();$('hold-result').textContent='Connection lost. Run a new preview after reconnecting.';} $('status').textContent='Disconnected · stale data'}finally{loading=false}}
+function metric(label,val){return '<div class="metric"><span class="muted">'+esc(label)+'</span><b>'+esc(val)+'</b></div>'}
+function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
+function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
+let top=role==='scheduler'?'<h2>Dispatch laboratory</h2><p class="muted">Confirmed-ready work only. Existing occupancy fixed. Projected ship-ready = repair completion + assumed two days.</p><div class="actions"><select id="force" aria-label="First future repair"><option value="">Baseline priority</option>'+vs.filter(ready).map(v=>'<option value="'+v.id+'">'+esc(v.car)+' first</option>').join('')+'</select><button class="primary" id="run">Compare scenario</button></div><div id="scenario"></div><h3>Hypothetical crew reduction</h3><p id="crew-help">One fewer crew each day for the 60-day repair horizon. Active repairs keep their bays and dates.</p><button type="button" id="preview-crew" aria-describedby="crew-help" aria-controls="crew-result">Preview one fewer crew</button><div id="crew-result" role="status"></div>':role==='shop'?'<h2>Actual bay occupancy</h2><div class="actions">'+Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>{const v=vs.find(v=>v.bay===i+1&&v.stage==='repair');return '<div class="metric">Bay '+(i+1)+'<br><b style="font-size:15px">'+esc(v?.car||'Open')+'</b></div>'}).join('')+'</div>':role==='csr'?'<h2>Approval & material exception queue</h2>':'<h2>Cross-functional visit register</h2>';
+if(role==='csr')top+='<details><summary>Record a demo arrival</summary>'+
+  '<form id="demo-arrival" data-revision="'+w.revision+'" data-facility="'+esc(facility)+'">'+
+  '<label class="field">Fictional car label<input name="car" required pattern="DEMO [0-9]{6}" maxlength="11" placeholder="DEMO 120055"></label>'+
+  '<label class="field">Modeled repair days<input type="number" name="repair_days" required min="1" max="60" step="1"></label>'+
+  '<p>Arrival at '+esc(facility)+' starts in Intake with unknown approval and materials. Demo customer, priority 0 and age 0 are assigned.</p>'+
+  '<button type="submit">Record arrival</button></form></details>';
+const filtered=vs.filter(v=>(v.car+' '+v.customer+' '+stage(v)).toLowerCase().includes(search.toLowerCase())).sort((a,b)=>role==='csr'?Number(b.approval!=='confirmed')-Number(a.approval!=='confirmed')||b.age_days-a.age_days:a.id-b.id);
+$('work').innerHTML=top+'<h2 style="margin-top:24px">Active visits</h2><label>Find car <input id="search" placeholder="Car, customer or stage" value="'+esc(search)+'"></label><div class="scroll"><table><thead><tr><th>Car</th><th>Stage</th><th>Approval</th><th>Materials</th><th>Age</th><th>Commit day</th></tr></thead><tbody>'+filtered.map(v=>'<tr class="'+(v.id===selected?'selected':'')+'"><td><button data-id="'+v.id+'">'+esc(v.car)+'</button></td><td><span class="pill '+(ready(v)?'ready':'')+'">'+esc(stage(v))+'</span></td><td>'+esc(v.approval)+'</td><td>'+esc(v.materials)+'</td><td>'+v.age_days+'d</td><td>'+esc(v.committed_day??'—')+'</td></tr>').join('')+'</tbody></table></div>';
+if($('force'))$('force').value=force;if(plan)renderPlan()}
+let priorityRequest=0;
+async function comparePriority(button){
+  const request=++priorityRequest, revision=w.revision, query=new URLSearchParams({facility});
+  force=$('force').value;
+  if(force)query.set('force',force);
+  plan=null;
+  const result=$('scenario');
+  result.textContent='Comparing repair placements…';
+  try {
+    const comparison=await api('/api/plan?'+query);
+    if(request!==priorityRequest||!button.isConnected)return;
+    if(comparison.baseline.revision!==revision||comparison.proposed.revision!==revision||w.revision!==revision){
+      result.textContent='Workspace changed. Run a new comparison.';
+      return;
+    }
+    plan=comparison;
+    renderPlan();
+  } catch(e){
+    if(request===priorityRequest&&button.isConnected)result.textContent='Priority preview unavailable. '+e.message;
+  }
+}
+function priorityPlacements(){
+  if(!force)return '';
+  const id=Number(force);
+  const future=plan=>new Map(plan.rows.filter(r=>!r.fixed).map(r=>[r.visit_id,r]));
+  const before=future(plan.baseline), after=future(plan.proposed);
+  const first=[...before.values()].sort((a,b)=>a.start-b.start||a.bay-b.bay)[0];
+  const car=cars().find(v=>v.id===id);
+  const outcome=plan.forced_applied?(first?.visit_id===id?'Already first in the baseline':'Moves to first'):'Priority could not be honored';
+  const others=cars().filter(v=>v.id!==id&&placementText(before.get(v.id))!==placementText(after.get(v.id)));
+  if(!car||!ready(car))return '';
+  const rows=[car,...others].map(v=>[v.car,placementText(before.get(v.id)),placementText(after.get(v.id))]);
+  const tableRows=rows.map(([name,baseline,preview])=>'<tr><th scope="row">'+esc(name)+'</th><td>'+
+    esc(baseline)+'</td><td>'+esc(preview)+'</td></tr>').join('');
+  let brief='';
+  if(plan.forced_applied&&plan.baseline.revision===w.revision&&plan.proposed.revision===w.revision){
+    const lines=[
+      'Next-bay priority preview · '+facility+' · workspace revision '+plan.baseline.revision,
+      'Selected: '+car.car+' · '+outcome,
+      'Modeled repair placements. Day 0: '+w.anchor+'. Active repairs stay fixed.',
+      'First future repair is ordered by start day, then bay number.',
+      'Car | Baseline | Priority preview',
+      ...rows.map(row=>row.join(' | '))
+    ];
+    brief='<div class="field"><label for="priority-brief">Copyable decision brief</label>'+
+      '<textarea id="priority-brief" readonly rows="7">'+esc(lines.join('\n'))+'</textarea></div>';
+  }
+  const active=plan.baseline.rows.filter(r=>r.fixed).map(r=>'<li>'+esc(r.car+' · Bay '+r.bay+
+    ' · '+(r.end-r.start)+' modeled repair days remaining')+'</li>').join('');
+  const occupancy='<details id="active-work"><summary>Active repairs used in this comparison</summary>'+
+    (active?'<ul>'+active+'</ul>':'<p>No active repair occupies a bay.</p>')+'</details>';
+  return '<section id="next-bay"><h2>Next repair placement</h2><p id="priority-outcome">'+esc(car?.car)+' · '+outcome+
+    '</p><p>First among future repairs by modeled start day, then bay number. Day 0 is '+esc(w.anchor)+'.</p>'+
+    '<div class="scroll"><table><caption>Selected visit and changed future repair placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>Priority preview</th></tr></thead><tbody>'+
+    tableRows+'</tbody></table></div>'+occupancy+
+    (others.length?'':'<p>No other future repair placement changes.</p>')+brief+'</section>';
+}
+function renderPlan(){const el=$('scenario');if(!el||!plan)return;const p=plan.proposed, b=plan.baseline;const horizon=Math.max(30,...p.rows.map(r=>r.end));const lanes=Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>'<div class="lane"><span>Bay '+(i+1)+'</span><div class="track">'+p.rows.filter(r=>r.bay===i+1).map(r=>'<div class="bar '+(r.fixed?'fixed ':'')+(r.late?'late':'')+'" style="left:'+100*r.start/horizon+'%;width:'+100*(r.end-r.start)/horizon+'%" title="'+esc(r.car+' · day '+r.start+'–'+r.end)+'">'+esc(r.car)+'</div>').join('')+'</div></div>').join('');
+el.innerHTML=priorityPlacements()+'<div class="metrics">'+metric('Scheduled',p.coverage)+metric('Late modeled',b.late+' → '+p.late)+metric('Changed ship-ready estimates',plan.changes.length)+'</div><p class="muted">Day 0–'+horizon+' · dark bars = actual work · red outline = projected late · anchor '+esc(w.anchor)+'</p><div class="scroll"><div class="timeline">'+lanes+'</div></div><h2>Estimated ship-ready days</h2>'+(!plan.changes.length?'<p>No estimated ship-ready days change.</p>':'<div class="scroll"><table><tr><th>Car</th><th>Baseline day</th><th>Scenario day</th></tr>'+plan.changes.map(c=>'<tr><td>'+esc(c.car)+'</td><td>'+esc(c.baseline_ship??'Unscheduled')+'</td><td>'+esc(c.proposed_ship??'Unscheduled')+'</td></tr>').join('')+'</table></div>')+'<h2>Exceptions ('+p.exceptions.length+')</h2><ul>'+p.exceptions.map(x=>'<li>'+esc(x.car)+' — '+esc(x.reason)+'</li>').join('')+'</ul><p class="muted">Recommendation only; no commitments or assignments are changed.</p>'}
+function placementText(slot){
+  return slot ? 'Bay '+slot.bay+', day '+slot.start+' to '+slot.end+' (end exclusive)' : 'Unscheduled';
+}
+async function previewCrew(button){
+  const result=$('crew-result'), revision=w.revision;
+  result.textContent='Loading crew preview…';
+  button.disabled=true;
+  try {
+    const comparison=await api('/api/scenarios/one-fewer-crew?'+new URLSearchParams({facility}));
+    if(!button.isConnected)return;
+    if(comparison.facility!==facility||comparison.baseline.revision!==revision||
+       comparison.hypothetical.revision!==revision||w.revision!==revision){
+      result.textContent='Workspace changed. Run a new crew preview.';
+      return;
+    }
+    const names=new Map(cars().map(v=>[v.id,v.car]));
+    const reasons=new Map(comparison.hypothetical.exceptions.map(e=>[e.visit_id,e.reason]));
+    const rows=comparison.changes.map(c=>'<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+
+      esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
+      (c.after?'':' — '+esc(reasons.get(c.visit_id)))+'</td></tr>').join('');
+    result.innerHTML='<p>Revision '+esc(revision)+' · Crews: '+esc(comparison.baseline_crews)+' → '+
+      esc(comparison.hypothetical_crews)+'</p>'+(rows?'<div class="scroll"><table><caption>Changed repair placements</caption>'+
+      '<thead><tr><th>Car</th><th>Baseline</th><th>Reduced crew</th></tr></thead><tbody>'+rows+'</tbody></table></div>':
+      '<p>No repair placements change.</p>');
+  } catch(e){
+    if(button.isConnected)result.textContent='Crew preview unavailable. '+e.message;
+  } finally {
+    if(button.isConnected)button.disabled=false;
+  }
+}
+async function previewHold(button){
+  const visit=cars().find(v=>v.id===selected);
+  if(role!=='scheduler'||!visit||!ready(visit))return;
+  const result=$('hold-result'), revision=w.revision;
+  result.textContent='Loading preview…';
+  button.disabled=true;
+  try {
+    const query=new URLSearchParams({facility,visit_id:String(visit.id)});
+    const hold=await api('/api/scenarios/materials-hold?'+query);
+    if(!button.isConnected)return;
+    if(hold.facility!==facility||hold.held_visit_id!==visit.id||
+       hold.baseline.revision!==revision||hold.hypothetical.revision!==revision||w.revision!==revision){
+      result.textContent='Workspace changed. Refresh and run a new preview.';
+      return;
+    }
+    const reasons=new Map(hold.hypothetical.exceptions.map(e=>[e.visit_id,e.reason]));
+    const names=new Map(cars().map(v=>[v.id,v.car]));
+    const rows=hold.changes.map(c=>'<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+
+      esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
+      (c.after?'':' — '+esc(reasons.get(c.visit_id)))+'</td></tr>').join('');
+    result.innerHTML='<p>Hypothetical hold · revision '+esc(revision)+'</p>'+
+      (rows?'<div class="scroll"><table><caption>Changed placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>With hold</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No placements change.</p>')+
+      (reasons.has(visit.id)?'<p>Reason for deferral: '+esc(reasons.get(visit.id))+'</p>':'');
+  } catch(e){
+    if(button.isConnected)result.textContent='Preview unavailable. '+e.message;
+  } finally {
+    if(button.isConnected)button.disabled=false;
+  }
+}
+function repairReadiness(v){
+  switch(v.stage){
+    case 'repair': return 'Repair in progress';
+    case 'quality': return 'Post-repair quality stage';
+    case 'disposition': return 'Post-repair disposition; outbound movement unverified';
+    case 'closed': return 'Visit closed';
+  }
+  if(ready(v))return 'Confirmed ready for repair';
+  const blockers=[];
+  if(v.stage!=='ready')blockers.push('Pre-repair workflow incomplete');
+  if(v.approval!=='confirmed')blockers.push('Customer approval '+v.approval);
+  if(v.materials!=='confirmed')blockers.push('Materials '+v.materials);
+  return blockers.join(' · ');
+}
+function auditLine(a){
+  return '<li>'+esc('Revision '+a.revision+' · '+a.role+' · '+a.action+' · '+a.at)+'</li>';
+}
+function previousVisits(current){
+  if(current.car.length!==11||!/^DEMO [0-9]{6}$/.test(current.car))return '';
+  const prior=w.visits.filter(v=>v.car===current.car&&v.stage==='closed'&&v.id<current.id)
+    .sort((a,b)=>b.id-a.id);
+  if(!prior.length)return '';
+  return '<section id="previous-visits" aria-labelledby="previous-title"><h3 id="previous-title">Previous closed visits</h3>'+
+    prior.map(v=>{
+      const actions=w.audit.filter(a=>a.visit_id===v.id).reverse();
+      const commitment=v.committed_day==null?'None recorded':'Day '+v.committed_day;
+      return '<details><summary>'+esc('Visit '+v.id+' · '+v.facility+' · '+stage(v))+'</summary>'+
+        '<p>Recorded outbound commitment: '+esc(commitment)+'</p>'+
+        '<h4>Recorded actions for visit '+esc(v.id)+'</h4>'+
+        (actions.length?'<p class="muted">Revision · demo role · action · recorded time</p><ol>'+
+          actions.map(auditLine).join('')+'</ol>':'<p>No recorded actions for this closed visit.</p>')+
+        '</details>';
+    }).join('')+'</section>';
+}
+function recentActions(visitId){
+  const actions=w.audit.filter(a=>a.visit_id===visitId).slice(-8).reverse();
+  return '<section aria-labelledby="activity-title"><h3 id="activity-title">Latest recorded actions</h3>'+
+    (actions.length?'<p class="muted">Revision, demo role, action and time recorded.</p><ol>'+
+      actions.map(auditLine).join('')+'</ol>':
+      '<p>No recorded actions for this visit.</p>')+'</section>';
+}
+function renderDetail(){const v=w.visits.find(v=>v.id===selected&&v.facility===facility);if(!v){$('detail').innerHTML='<h2>Visit intelligence</h2><p class="muted">Select a car to inspect its current state, update it from your workstation and review its activity history.</p>';return}const action=(a,label,value='')=>'<button data-action="'+a+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
+let controls='';if(role==='csr'){controls='<div class="field"><label>Customer approval</label><select id="approval">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.approval?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('approval','Save approval')+'</div><div class="field"><label>Materials</label><select id="materials">'+['unknown','pending','confirmed'].map(g=>'<option '+(g===v.materials?'selected':'')+'>'+g+'</option>').join('')+'</select>'+action('materials','Save materials')+'</div>'+action('advance','Advance workflow')}
+if(role==='shop'){controls='<div class="field"><label>Bay number</label><input id="start" type="number" min="1" max="4" value="1">'+action('start','Start repair')+'</div><div class="field"><label>Revised remaining repair days</label><input id="found_work" type="number" min="1" max="60" value="'+v.repair_days+'">'+action('found_work','Record found work')+'</div>'+action('advance','Complete current stage')}
+if(role==='scheduler'){controls='<div class="field"><label>Committed outbound day (blank clears)</label><input id="commit" type="number" min="0" max="365" value="'+esc(v.committed_day??'')+'">'+action('commit','Save commitment')+'</div><div class="field"><label>Priority 0–5</label><input id="priority" type="number" min="0" max="5" value="'+v.priority+'">'+action('priority','Save priority')+'</div>'}
+if(role==='scheduler'&&ready(v)){
+  controls='<section aria-labelledby="hold-title"><h2 id="hold-title">Hypothetical materials hold</h2>'+
+    '<p id="hold-help">Preview only. Materials stay pending through the planning horizon.</p>'+
+    '<button type="button" id="preview-hold" aria-describedby="hold-help" aria-controls="hold-result">Preview materials hold</button>'+
+    '<div id="hold-result" role="status"></div></section>'+controls;
+}
+if(['csr','shop','scheduler'].includes(role))controls+='<div class="field"><label>Shared note</label><input id="note" maxlength="1000" value="'+esc(v.note)+'">'+action('note','Save note')+'</div>';
+$('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · Current stage: <span id="visit-stage">'+esc(stage(v))+'</span></p>'+
+  '<p class="muted" id="visit-version">Visit '+esc(v.id)+' · Version '+v.version+' · '+v.repair_days+' modeled repair days</p>'+
+  '<h3>Current repair readiness</h3><p id="repair-readiness">'+esc(repairReadiness(v))+'</p>'+
+  '<p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+
+  recentActions(v.id)+controls+previousVisits(v)}
+
+document.addEventListener('submit',async e=>{
+  const form=e.target;
+  if(form.id!=='demo-arrival')return;
+  e.preventDefault();
+  const button=form.querySelector('button');
+  if(button.disabled||role!=='csr')return;
+  button.disabled=true;
+  $('error').textContent='';
+  const request={expected_revision:Number(form.dataset.revision),role,facility:form.dataset.facility,
+    car:form.elements.car.value,repair_days:form.elements.repair_days.valueAsNumber};
+  try {
+    const next=await api('/api/intake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+    if(next.revision>=w.revision)w=next;
+    if(facility===request.facility&&role==='csr'){
+      selected=next.audit[next.audit.length-1].visit_id;
+      search='';
+    }
+    plan=null;
+    render();
+  } catch(err){error(err);await refresh()} finally{button.disabled=false}
+});
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-crew'){await previewCrew(t)}else if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){await comparePriority(t)}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
+$('facility').addEventListener('change',()=>{facility=$('facility').value;selected=null;force='';plan=null;render()});
+document.addEventListener('change',e=>{if(e.target.id==='search'){search=e.target.value;renderWork()}if(e.target.id==='force'){force=e.target.value;priorityRequest++;plan=null;$('scenario').replaceChildren()}});
+refresh(true);setInterval(()=>{if(!document.activeElement.matches('input,select'))refresh()},2500);
+</script></body></html>

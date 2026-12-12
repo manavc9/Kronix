@@ -1,0 +1,310 @@
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new() -> Self {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("kronix-workflow-{}-{nonce}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Server(Child);
+
+impl Server {
+    fn start(db: &Path) -> Self {
+        let mut server = Self(Command::new(env!("CARGO_BIN_EXE_kronix-v2"))
+            .env("KRONIX_DB", db)
+            .stdout(Stdio::piped())
+            .spawn().unwrap());
+        // The preview prints this address only after binding its listener. Never
+        // send commands to an unrelated preview already using the default port.
+        let stdout = server.0.stdout.take().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let line = BufReader::new(stdout).lines().next();
+            let _ = sender.send(line);
+        });
+        let line = receiver.recv_timeout(Duration::from_secs(10)).expect("server startup timed out");
+        assert_eq!(line.expect("server exited before binding 127.0.0.1:8080").unwrap(),
+                   "Kronix demo: http://127.0.0.1:8080");
+        server
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn request(path: &str, payload: Option<&Value>, status: &str) -> String {
+    let mut curl = Command::new("curl");
+    curl.args(["--disable", "--silent", "--show-error", "--noproxy", "*",
+               "--max-time", "5", "--write-out", "\n%{http_code}"]);
+    if let Some(payload) = payload {
+        curl.args(["--header", "Content-Type: application/json", "--data", &payload.to_string()]);
+    }
+    let output = curl.arg(format!("http://127.0.0.1:8080{path}")).output().expect("curl required");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let response = String::from_utf8(output.stdout).unwrap();
+    let (body, code) = response.rsplit_once('\n').unwrap();
+    assert_eq!(code, status, "{path}: {body}");
+    body.to_owned()
+}
+
+fn get(path: &str) -> Value {
+    serde_json::from_str(&request(path, None, "200")).unwrap()
+}
+
+fn visit(workspace: &Value) -> &Value {
+    workspace["visits"].as_array().unwrap().iter()
+        .find(|v| v["car"] == "DEMO 120006").unwrap()
+}
+
+fn contains_visit(entries: &Value, id: &Value) -> bool {
+    entries.as_array().unwrap().iter().any(|row| &row["visit_id"] == id)
+}
+
+#[test]
+fn csr_materials_release_reaches_scheduler_and_survives_restart() {
+    let dir = TestDir::new();
+    let db = dir.0.join("workspace.db");
+    let server = Server::start(&db);
+    let workspace = "/api/workspace";
+    let command = "/api/command";
+    let plan = "/api/plan?facility=Thornfield";
+    let initial = get(workspace);
+    let car = visit(&initial);
+    let id = &car["id"];
+    let version = car["version"].as_u64().unwrap();
+    assert_eq!(car["materials"], "pending");
+    let blocked = get(plan);
+    let replay_input = dir.0.join("buffered-dispatch.json");
+    let next_repair_hold = get("/api/scenarios/materials-hold?facility=Thornfield&visit_id=5");
+    let replay_case = (&initial, &blocked["baseline"], &next_repair_hold);
+    fs::write(&replay_input, serde_json::to_vec(&replay_case).unwrap()).unwrap();
+    let replay = Command::new("python3")
+        .args(["-B", "tests/buffered_dispatch_replay.py"])
+        .arg(&replay_input)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status().expect("python3 required for buffered dispatch replay");
+    assert!(replay.success(), "buffered dispatch replay failed");
+    assert_eq!(get(plan), blocked);
+    assert_eq!(get(workspace), initial);
+    assert!(contains_visit(&blocked["baseline"]["exceptions"], id));
+    assert!(!contains_visit(&blocked["baseline"]["rows"], id));
+
+    let mut update = json!({"visit_id": id, "expected_version": version, "role": "csr",
+                            "action": "materials", "value": "confirmed"});
+    let accepted: Value = serde_json::from_str(&request(command, Some(&update), "200")).unwrap();
+    assert_eq!(visit(&accepted)["materials"], "confirmed");
+    assert_eq!(visit(&accepted)["version"], version + 1);
+    assert_eq!(accepted["revision"], initial["revision"].as_u64().unwrap() + 1);
+    let audit = accepted["audit"].as_array().unwrap();
+    assert_eq!(audit.len(), initial["audit"].as_array().unwrap().len() + 1);
+    let event = audit.last().unwrap();
+    assert_eq!(&event["visit_id"], id);
+    assert_eq!(event["role"], "csr");
+    assert_eq!(event["action"], "materials");
+    assert_eq!(event["revision"], accepted["revision"]);
+
+    update["value"] = json!("pending");
+    assert!(request(command, Some(&update), "400").contains("Stale visit"));
+    assert_eq!(get(workspace), accepted);
+    let released = get(plan);
+    assert_eq!(released["baseline"]["revision"], accepted["revision"]);
+    assert!(contains_visit(&released["baseline"]["rows"], id));
+    assert!(!contains_visit(&released["baseline"]["exceptions"], id));
+
+    // Exercise the same what-if request as the scheduler workstation.
+    let scenario = get(&format!("{plan}&force={id}"));
+    assert_eq!(scenario["forced_applied"], true);
+    let fixture = dir.0.join("scheduler-response.json");
+    fs::write(&fixture, serde_json::to_vec(&(&accepted, &scenario)).unwrap()).unwrap();
+    let validation = Command::new("python3")
+        .args(["-B", "tests/test_plan_validator.py"])
+        .arg(&fixture)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("python3 required for the independent plan validator");
+    assert!(validation.success(), "scheduler projection validation failed");
+
+    let endpoint = "/api/scenarios/materials-hold?facility=Thornfield";
+    let hold_url = format!("{endpoint}&visit_id={id}");
+    let hold = get(&hold_url);
+    assert_eq!(hold["baseline"], released["baseline"]);
+    assert_eq!(hold["held_visit_id"], *id);
+    assert_eq!(hold["facility"], "Thornfield");
+    assert_eq!(get(&hold_url), hold);
+    assert!(request(&format!("{endpoint}&visit_id=1"), None, "400").contains("confirmed-ready"));
+    assert!(request(&format!("{endpoint}&visit_id=19"), None, "400").contains("this facility"));
+    assert_eq!(get(workspace), accepted);
+    assert_eq!(get(plan), released);
+
+    let fixture = dir.0.join("materials-hold.json");
+    fs::write(&fixture, serde_json::to_vec(&(&accepted, &hold)).unwrap()).unwrap();
+    let validation = Command::new("python3")
+        .args(["-B", "tests/check_materials_hold.py"])
+        .arg(&fixture)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("python3 required for materials hold validation");
+    assert!(validation.success(), "materials hold validation failed");
+
+    drop(server);
+    let restarted = Server::start(&db);
+    assert_eq!(get(workspace), accepted);
+    assert_eq!(get(plan), released);
+
+    // The browser exercise commits a second, independent synthetic visit after restart.
+    let browser = Command::new("python3")
+        .args(["-B", "tests/check_hold_ui.py"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("python3 required for scheduler UI checks");
+    assert!(browser.success(), "scheduler UI check failed");
+    check_seeded_intake();
+    let before_restart = get(workspace);
+    let ready_plan = get("/api/plan?facility=Thornfield&force=16");
+    drop(restarted);
+    let _restored = Server::start(&db);
+    assert_eq!(get(workspace), before_restart);
+    assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
+    check_post_repair_lifecycle();
+}
+
+fn check_post_repair_lifecycle() {
+    let workspace = "/api/workspace";
+    let plan = "/api/plan?facility=Thornfield";
+    let mut state = get(workspace);
+    let index = state["visits"].as_array().unwrap().iter()
+        .position(|v| v["car"] == "DEMO 120001").unwrap();
+    let initial = &state["visits"][index];
+    let id = initial["id"].clone();
+    let bay = initial["bay"].clone();
+    assert_eq!(initial["stage"], "repair");
+    assert!(bay.is_u64());
+    let actuals = |projection: &Value| -> Vec<Value> {
+        projection["baseline"]["rows"].as_array().unwrap().iter()
+            .filter(|r| r["fixed"] == true).cloned().collect()
+    };
+    let fixed = actuals(&get(plan));
+    assert!(fixed.iter().any(|r| r["visit_id"] == id && r["bay"] == bay));
+    let other_actuals: Vec<_> = fixed.into_iter().filter(|r| r["visit_id"] != id).collect();
+
+    for (role, stage, wrong_role, reason) in [
+        ("shop", "quality", "csr", Some("Post-repair quality stage; repair bay released")),
+        ("shop", "disposition", "csr", Some("Post-repair disposition; outbound movement unverified")),
+        ("csr", "closed", "shop", None),
+    ] {
+        let version = state["visits"][index]["version"].as_u64().unwrap();
+        let mut command = json!({"visit_id": id, "expected_version": version,
+                                 "role": wrong_role, "action": "advance"});
+        assert!(request("/api/command", Some(&command), "400").contains("transition not permitted"));
+        assert_eq!(get(workspace), state);
+
+        command["role"] = json!(role);
+        let next: Value = serde_json::from_str(&request("/api/command", Some(&command), "200")).unwrap();
+        let revision = state["revision"].as_u64().unwrap() + 1;
+        let event = next["audit"].as_array().unwrap().last().unwrap();
+        assert_eq!(event["revision"], revision);
+        assert_eq!(event["visit_id"], id);
+        assert_eq!(event["role"], role);
+        assert_eq!(event["action"], "advance");
+        assert!(event["at"].as_str().is_some_and(|at| !at.is_empty()));
+
+        // Reconstruct the only permitted changes, preserving every other visit and old audit entry.
+        state["revision"] = json!(revision);
+        state["visits"][index]["stage"] = json!(stage);
+        state["visits"][index]["bay"] = Value::Null;
+        state["visits"][index]["version"] = json!(version + 1);
+        state["audit"].as_array_mut().unwrap().push(event.clone());
+        assert_eq!(next, state);
+        assert_eq!(get(workspace), state);
+
+        let projection = get(plan);
+        assert_eq!(projection["baseline"]["revision"], revision);
+        assert_eq!(actuals(&projection), other_actuals);
+        assert!(!contains_visit(&projection["baseline"]["rows"], &id));
+        let exceptions: Vec<_> = projection["baseline"]["exceptions"].as_array().unwrap().iter()
+            .filter(|e| e["visit_id"] == id).map(|e| e["reason"].as_str().unwrap()).collect();
+        assert_eq!(exceptions, reason.into_iter().collect::<Vec<_>>());
+    }
+
+    let repeat = json!({"visit_id": id, "expected_version": state["visits"][index]["version"],
+                        "role": "csr", "action": "advance"});
+    assert!(request("/api/command", Some(&repeat), "400").contains("transition not permitted"));
+    assert_eq!(get(workspace), state);
+}
+
+fn check_seeded_intake() {
+    let workspace = "/api/workspace";
+    let priority = "/api/plan?facility=Thornfield&force=16";
+    let mut state = get(workspace);
+    let index = state["visits"].as_array().unwrap().iter()
+        .position(|v| v["car"] == "DEMO 120016").unwrap();
+    assert_eq!(state["visits"][index]["id"], 16);
+    assert_eq!(state["visits"][index]["stage"], "intake");
+    assert_eq!(state["visits"][index]["approval"], "pending");
+    assert_eq!(state["visits"][index]["materials"], "unknown");
+
+    // Each row names the only visit field an accepted command may change.
+    for (role, action, value, change) in [
+        ("csr", "advance", "", Some(("stage", "inspection"))),
+        ("csr", "advance", "", Some(("stage", "estimate"))),
+        ("csr", "advance", "", Some(("stage", "awaiting_approval"))),
+        ("csr", "advance", "", None),
+        ("csr", "approval", "confirmed", Some(("approval", "confirmed"))),
+        ("csr", "advance", "", Some(("stage", "cleaning"))),
+        ("shop", "advance", "", Some(("stage", "ready"))),
+        ("shop", "start", "3", None),
+        ("csr", "materials", "confirmed", Some(("materials", "confirmed"))),
+    ] {
+        assert!(request(priority, None, "400").contains("not confirmed ready"));
+        let version = state["visits"][index]["version"].as_u64().unwrap();
+        let command = json!({"visit_id":16, "expected_version":version, "role":role,
+                             "action":action, "value":value});
+        if let Some((field, updated)) = change {
+            let next: Value = serde_json::from_str(&request("/api/command", Some(&command), "200")).unwrap();
+            let revision = state["revision"].as_u64().unwrap() + 1;
+            let event = next["audit"].as_array().unwrap().last().unwrap();
+            assert_eq!(event["visit_id"], 16);
+            assert_eq!(event["revision"], revision);
+            assert_eq!(event["role"], role);
+            assert_eq!(event["action"], action);
+            state["visits"][index][field] = json!(updated);
+            state["visits"][index]["version"] = json!(version + 1);
+            state["revision"] = json!(revision);
+            state["audit"].as_array_mut().unwrap().push(event.clone());
+            assert_eq!(next, state);
+            assert!(request("/api/command", Some(&command), "400").contains("Stale visit"));
+        } else {
+            request("/api/command", Some(&command), "400");
+        }
+        assert_eq!(get(workspace), state);
+    }
+    let plan = get(priority);
+    assert_eq!(plan["proposed"]["revision"], state["revision"]);
+    assert!(contains_visit(&plan["proposed"]["rows"], &json!(16)));
+    assert!(!contains_visit(&plan["proposed"]["exceptions"], &json!(16)));
+    assert_eq!(get(workspace), state);
+}

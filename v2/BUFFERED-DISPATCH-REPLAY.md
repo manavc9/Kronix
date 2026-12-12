@@ -1,0 +1,52 @@
+# KRX-014 · Buffered next-bay replay
+
+**Decision.** In the untouched fictional Thornfield seed, both dispatch sheets start DEMO 120005 in bay 3 on day 0. Four later repairs start earlier under the planner. Modeled deadline attainment is identical. This is one deterministic comparison with a hand-authored dispatch sheet; planner labor time and human planning time are unmeasured. [Observed replay output](https://github.com/manavc9/Kronix/actions/runs/48932582276/job/150498197126)
+
+## Inputs and policy
+
+Use workspace revision 0, all 18 nonclosed Thornfield visits, four bays, three interchangeable crews and a 60-day horizon. Each repair continuously occupies one bay and one crew over its half-open interval. IDs 1 and 2 are already in repair in bays 1 and 2 on days [0, 2) and [0, 3). Only IDs 3, 4, 5, 7 and 8 have ready stage and both gates confirmed. The eleven other visits remain visible as exceptions. ID 6 has pending materials. Day 0 is relative to the demo anchor; calculations are independent of its calendar date. [Seed](https://github.com/manavc9/Kronix/blob/3a2eac15d9709b681b28e71a18e2fa910f63f83b/v2/src/domain.rs#L106)
+
+The manual dispatcher protects the dated work first. ID 5 needs six repair days and is due on day 9, so a day-0 start allows one spare day beyond the two-day ship-ready allowance. For the undated ready work, the sheet uses higher priority and then older age, giving IDs 8, 4, 7 and 3. Bay 4 stays available as a spare and each reused bay gets one full day between repairs. No dedicated crew reserve is assumed. The planner receives the same physical limits and gates, with its normal greedy ordering and no additional turnaround buffer. These different headroom policies matter when interpreting earlier starts. [Manual sheet and checks](https://github.com/manavc9/Kronix/blob/bfb4e064842996ea3007dec5d5317c5ce9b0c5bb/v2/tests/buffered_dispatch_replay.py) · [Planner](https://github.com/manavc9/Kronix/blob/3a2eac15d9709b681b28e71a18e2fa910f63f83b/v2/src/planner.rs)
+
+## Observations
+
+| Future visit ID | Manual bay | Planner bay | Manual start day | Planner start day |
+|---|---:|---:|---:|---:|
+| 5 | 3 | 3 | 0 | 0 |
+| 8 | 1 | 1 | 3 | 2 |
+| 4 | 2 | 2 | 4 | 3 |
+| 7 | 3 | 1 | 7 | 6 |
+| 3 | 1 | 3 | 8 | 6 |
+
+**Deadline denominator.** Five visits have commitments. With estimated ship-ready day equal to repair end plus two, both plans meet the dates for IDs 1 and 5, miss zero among placed work, and have no placement for committed IDs 9, 13 and 17. That is two modeled on-time placements out of five commitments, or two of two among the placed, dated visits. Four future starts and two future bays differ out of five eligible future repairs. Existing repairs keep their actual bays and remaining durations.
+
+**Sensitivity.** Holding placements fixed and scoring with a four-day allowance instead moves IDs 1 and 5 past their dates in both sheets. The three unplaced commitments stay unplaced. Neither allowance establishes actual departure, on-time delivery, dispatch productivity or the relative value of keeping spare capacity under disruption.
+
+## Reproduce
+
+From `v2/`, run `cargo test --test readiness_workflow -- --nocapture`. The integration test launches the ordinary preview with a fresh temporary database and reads `/api/workspace` and `/api/plan?facility=Thornfield` before issuing any commands. It passes the exact workspace and baseline to the replay. Both sheets go through the independent feasibility and coverage validator; the harness also checks the manual buffer and prints separate start, bay and deadline results. The replay uses the scheduler's HTTP entry point. The seeded browser interactions elsewhere in the suite cover other workflows. [HTTP test](https://github.com/manavc9/Kronix/blob/bfb4e064842996ea3007dec5d5317c5ce9b0c5bb/v2/tests/readiness_workflow.rs)
+
+## KRX-015 · Matched materials hold
+
+### Replay rules fixed before scoring
+
+Reuse the original seed, physical capacity, manual sheet and ordinary planner baseline above. Apply the hold to the **common next repair** identified by KRX-014, visit 5, before day 0 starts. The served synthetic materials-hold scenario changes only its materials gate to pending through day 60. No active repair has started on visit 5. Both policies see the same changed input and neither receives a release date.
+
+- Manual recovery removes the held repair. Keep the remaining bookings on their original days and bays when feasible. Removing a single booking from this feasible sheet cannot add a conflict. Keep the one-day bay turnaround and bay 4 reserve.
+- Planner recovery uses the existing materials-hold GET and its ordinary greedy recomputation on the same revision. Active occupancy stays fixed. Its physical limits match the manual sheet; the manual turnaround and standby bay are policy choices.
+- Score each policy against **its own** original placements. Count newly unplaced and newly scheduled visits separately. Among future visits placed in both versions, list changed start days and changed bays separately. Count all five commitments, including those with no slot, using modeled repair end plus two days. This evaluates one material disruption. It does not test recovery after materials arrive.
+
+### Matched recovery results
+
+Each row compares a recovery with that policy's own baseline. Start and bay counts use the four future repairs that still have slots.
+
+| Policy | Newly unplaced / newly placed | Changed starts | Changed bays | Modeled on time / all commitments |
+|---|---|---:|---:|---:|
+| Buffered manual | Visit 5 / none | 0 of 4 | 0 of 4 | 2/5 before, 1/5 after |
+| Current planner | Visit 5 / none | 4 of 4 | 3 of 4 | 2/5 before, 1/5 after |
+
+In the planner recovery, start days moved earlier for visits 3 (6 → 4), 4 (3 → 2), 7 (6 → 3) and 8 (2 → 0). Bays changed for visits 4 (2 → 1), 7 (1 → 2) and 8 (1 → 3). Both policies kept active visit 1 in bay 1 on [0, 2) and visit 2 in bay 2 on [0, 3). The independent validator checked readiness, occupancy, crew capacity and coverage on both baselines and both recoveries.
+
+Both policies had one on-time commitment (visit 1), zero placed late commitments and four unplaced commitments (5, 9, 13, 17) after the hold. The manual sheet kept its turnaround gaps and standby bay; removing a booking created capacity, so neither buffer needed to be consumed. Booking stability followed from the retain-bookings recovery rule. The planner used released capacity to advance undated work. Neither policy could repair visit 5 with materials still pending. Timing, labor and actual shipment were unmeasured. [Policy recorded before scoring](https://github.com/manavc9/Kronix/commit/2c4a4348b79e5c607c8288ce3291dcd42d5334d9) · [Observed replay](https://github.com/manavc9/Kronix/actions/runs/48964694269/job/150601690288)
+
+The same reproduction command above now reads the served materials-hold GET for visit 5 and verifies the ordinary workspace and plan after the replay.

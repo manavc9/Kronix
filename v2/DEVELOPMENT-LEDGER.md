@@ -1,0 +1,126 @@
+# Kronix development ledger
+
+Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All development fixtures are synthetic. `main` is the unchanged Flask reference. `kronix-v2` is the development integration branch; use isolated checkpoint branches for implementation and do not merge to `main` or deploy without explicit approval.
+
+## KRX-000 · 2026-12-11 UTC · Baseline inspection
+- Founder approved active development and local-time reporting. Draft [PR #1](https://github.com/manavc9/Kronix/pull/1) has head `3ae820ac7b2f041b8799907534cea2155a4b413c` at inspection and targets legacy `main` at `d53e738de7002e34a6aa76ba947a46d0413d50c3`. No merge.
+- Read AGENTS.md, v2/README.md, v2/ARCHITECTURE.md, v2/ADAPTIVE-SOLVER.md and the accessible Plan Kronix Rebuild conversation. Product direction: shared role-based operational state, traceable readiness, safe disruption-aware scheduling and simulation. Predictive claims, live connectors and production readiness are unverified.
+- Observed [CI run 48710629534](https://github.com/manavc9/Kronix/actions/runs/48710629534) for the pinned baseline: cargo test, cargo build and HTTP smoke test each concluded success. This supersedes the older “no build verification yet” text on the draft PR for that commit only. No independent local run recorded at this checkpoint.
+- Cloud: the saved environment listing exposed only generic defaults with no repository bound. Do not infer a separately provisioned Kronix environment from GitHub access.
+
+## KRX-001 · First substantive engineering checkpoint
+- Objective: validate the Rust preview through its actual workflow entry points; add the highest-value missing, testable end-to-end coverage or behavior before adaptive-solver expansion.
+- Acceptance: prove a representative synthetic mutation and subsequent scheduler read; exercise stale-revision rejection and restart persistence where reproducible; document pinned source, actual cargo/build/HTTP results, known limits and reviewable commit. Report unmet criteria explicitly.
+- Integration: only after reading back the checkpoint branch changes and test evidence. No changes to production, real systems or legacy main.
+
+### KRX-001 integration evidence · 2026-12-11 UTC
+- Codex implemented one standalone [HTTP integration test](https://github.com/manavc9/Kronix/blob/bb78dda9db464f4152447bdb76f196d01dab24ee/v2/tests/readiness_workflow.rs). The test confirms materials as CSR, verifies stale update rejection with no mutation, confirms scheduler visibility, and checks workspace/plan equality after restarting against the same local SQLite database.
+- Parent inspected all assertions and process isolation, confirmed the [checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48713589964) passed cargo test, cargo build and HTTP smoke, and integrated the exact test blob into `kronix-v2` at `bb78dda9db464f4152447bdb76f196d01dab24ee`. Current integration-head CI: awaiting independent confirmation for the integrated commit.
+- Limitations: loopback port 8080 and curl required; browser two-tab polling is untested. No production code, schema, deployment, or legacy main change. The cloud task used GitHub/CI after a private checkout and Rust toolchain were unavailable on its runner.
+
+- Follow-up: integrated KRX-001 branch head `3a053f9` passed [its own CI](https://github.com/manavc9/Kronix/actions/runs/48713804657), including cargo test/build and HTTP smoke.
+
+## KRX-002 · 2026-12-11 UTC · Independent preview plan validation
+- Reviewed and fast-forwarded `kronix-v2` to `f21137795439d70235617997b501645feb1436b8` (draft PR #1, main untouched). Existing HTTP test now feeds actual baseline and what-if outputs to the independent Python validator.
+- Validator checks preview revision, bay occupancy, crew capacity, fixed repairs, repair horizon/duration, readiness and exact coverage by a slot or explained exception. Fifteen positive/negative validator tests were reported within the HTTP integration test. [CI job 48714243190](https://github.com/manavc9/Kronix/actions/runs/48714243190) job and steps were fetched independently and show cargo test, cargo build and HTTP smoke success; the branch-head commit lookup did not return that run. Check the integrated CI run before claiming verification on the new integration head.
+- This adds tests, not a replacement solver or new model. Shift calendars, trade qualifications, decision optimality and real operating safety remain unverified. Next: reproduce and document one synthetic disruption scenario on the existing model before proposing broader scheduler changes.
+
+- Integrated KRX-002 head `09b7773` separately passed [CI](https://github.com/manavc9/Kronix/actions/runs/48714461271): cargo test/build and HTTP smoke.
+
+## KRX-003 · 2026-12-11 UTC · Read-only synthetic materials-hold scenario
+- Reviewed and integrated `bb7ea2d6be07aaee04cb80168a2b9dafaba1b0c6` into `kronix-v2`. Endpoint runs baseline and hypothetical plans from one cloned revision; writes no commands, actual state or audit. DEMO 120006 was deferred from bay 2, days [8, 10), with all other placements unchanged in the fixture. The independent checker validated both plans and their complete placement differences, with workspace and plan equality before and after restart checked in HTTP tests.
+- [Checkpoint CI](https://github.com/manavc9/Kronix/actions/runs/48715855998) job steps report cargo test/build and HTTP smoke passed. Integrated-head confirmation remains separate.
+- Limits: API-only, fictional preview, hold spans the planning horizon because release time is not modeled. No forecast, authorization, or new capacity model. Next: verify integrated CI, then surface this verified scenario in the local scheduler UI without exposing new write actions.
+
+- Integrated KRX-003 head `8af17bc` passed [its own CI](https://github.com/manavc9/Kronix/actions/runs/48716003552).
+
+## KRX-004 · 2026-12-11 UTC · Materials-hold preview in scheduler UI
+- Integrated `714f69b3970a01a6e2684899fec910f1ffd01074`. Eligible scheduler visits can preview baseline vs held placements and deferral reason via GET, with no scenario writes. UI discards stale and failed responses and labels the planning-horizon assumption.
+- Independently reviewed UI and browser regression. [Checkpoint CI](https://github.com/manavc9/Kronix/actions/runs/48766649299) job passed cargo test (ChromeDriver required by the test in GitHub Actions), build and HTTP smoke. Chrome test covers actual GET/placements, eligibility/role, stale revision and HTTP error handling. Exact integrated CI remains a separate check. No main, deployment or authorized-role model changes.
+- Next: verify the integrated commit's CI; then choose the smallest lifecycle workflow improvement or browser multi-role proof. Do not call the preview production-ready.
+
+- Integrated KRX-004 head `154bd7b` passed [CI 48767026939](https://github.com/manavc9/Kronix/actions/runs/48767026939).
+
+## KRX-005 · 2026-12-11 UTC · Two-tab readiness and stale-write regression
+- Reviewed and fast-forwarded `kronix-v2` to `387d1d2ed00221e6fbdf8e7eb2c2244111d49a3c`. Only test code changed. CSR confirmed materials for fictional DEMO 120024; the scheduler tab observed the newer revision through polling without reload, displayed the ready option, and opened the hold preview. A stale note did not change state or audit.
+- Independently inspected the assertions and [CI job 48785300760](https://github.com/manavc9/Kronix/actions/runs/48785300760) steps: cargo test, cargo build and HTTP smoke passed. Exact integrated-head result is tracked separately. Local synthetic, two tabs in one Chrome profile; authenticated roles, other browsers and cross-device behavior still unverified.
+- Next: verify exact integrated CI and prepare the next bounded lifecycle slice with explicit state and rejection evidence. No main change or deployment.
+
+- Integrated KRX-005 head `63a8094` passed [CI 48785583350](https://github.com/manavc9/Kronix/actions/runs/48785583350).
+
+## KRX-006 · 2026-12-11 UTC · Post-repair lifecycle
+- Integrated `34088feeaba2e49d7ed57536ef7e1f2818c10d9d`. On fictional DEMO 120001, the existing path Repair → Quality → Disposition → Closed released one bay while preserving other fixed placements. Quality and Disposition now explain the real preview stage rather than implying unfinished pre-repair work. Closing removes the visit from the active plan but retains its audit. Wrong-role and repeated close requests left the full workspace unchanged.
+- Independently reviewed domain/planner changes and full HTTP assertions. [Checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48806667517) passed cargo test/build/smoke. Exact integrated head still needs verification. This checks synthetic lifecycle state, not physical QA sign-off, shipment, or authentication.
+- Next: confirm integrated CI. Moving beyond stage labels into authenticated release or a jointly redesigned data model needs an explicit architecture decision; otherwise choose a bounded read-only evidence/decision slice.
+
+- Integrated KRX-006 head `b4c334a` passed [CI 48807088783](https://github.com/manavc9/Kronix/actions/runs/48807088783).
+
+## KRX-007 · 2026-12-11 UTC · Visit decision evidence
+- Integrated `8ae0ac1d40f20dea11eb538ed59243b47f051dca`. The read-only detail pane displays current stage/readiness and up to eight recent recorded audit actions (revision, demo role, action and time). It does not show historical field values or individual actors because the records lack them.
+- [Checkpoint CI job](https://github.com/manavc9/Kronix/actions/runs/48828212090) passed cargo test, build and HTTP smoke. Served Chrome regression exercises the empty list, a CSR material confirmation, and the automatic scheduler update whose audit fields match the persisted event. Chrome startup required more time on a prior run. Integrated-head confirmation remains separate.
+- No main change or deployment. Next: verify integrated CI and assess the next bounded workflow against existing domain rules.
+
+- Integrated KRX-007 head `48e525b` passed [CI 48828552632](https://github.com/manavc9/Kronix/actions/runs/48828552632): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-008 · 2026-12-11 UTC · Read-only crew disruption impact
+- Integrated `62f419be213d1dc034ecf0bf65e80873c920989f`. Scheduling now compares ordinary placements with a hypothetical one-crew reduction across the existing 60-day model. Displays all changed repair slots and available deferral reasons; cannot reduce staffing below the existing fixed workload. No changes to actual visits, audit, or ordinary plan.
+- Independently reviewed the snapshot-only GET, fixed-occupancy constraint, and browser assertions. Fictional Thornfield went from three crews to two, changing six future placements while both active repairs retained their bays and dates. Browser regression validates both plans and each displayed difference, repeatability, stale and failed responses, and unchanged workspace and ordinary plan. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48850576139) passed Rust tests, required browser and 15 validator checks, build, and HTTP smoke. Exact integrated-head CI pending.
+- Limits: constant facility capacity across the horizon; no shift-level availability or trade qualifications. No main change or deployment. Next: verify integrated CI and advance the next bounded scheduler decision workflow.
+
+- Integrated KRX-008 head `80603f6` passed [CI 48850862038](https://github.com/manavc9/Kronix/actions/runs/48850862038): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-009 · 2026-12-11 UTC · Next-bay priority decision
+- Integrated `6f09bccca0fa635d76eb0e2fd45c10eb49af252e`. The existing priority preview now tells whether the selected car moves to first among future repairs, was already first, or the request could not be honored. It displays all affected future placements, including bay-only moves, while separating estimated ship-ready days from repair dates.
+- Independently reviewed revision and outstanding-request guards, placement comparison, and served Chrome assertions. Fictional DEMO 120008 changed from bay 1 [2, 6) to bay 3 [0, 4); four other visits changed and active occupancy did not. An invalid selection visibly cleared the previous result and the actual workspace and ordinary plan were unchanged. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48872149908) passed Rust tests, browser/validator tests, build and HTTP smoke. Integrated-head CI to verify separately.
+- Limits: no new solver, forecast, write action or real commitment. The fixture covers the invalid selection, not a valid selection whose request could not be honored. No main change or deployment. Next: verify integrated CI, then strengthen end-to-end decision proof or address a material acceptance gap within authorized scope.
+
+- Integrated KRX-009 head `298125f` passed [CI 48872451481](https://github.com/manavc9/Kronix/actions/runs/48872451481): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-010 · 2026-12-11 UTC · Copyable next-bay decision brief
+- Integrated `371c94c92d76be524a95255a651aebb0f541e6ec`. For an honored, current priority preview, a read-only text field captures facility, workspace revision, day-zero date, ordering rule, selected car, outcome and the same selected/affected repair placements as the visible table. No saved plan, audit or workspace change.
+- Independently inspected the shared rows, readiness/revision guards and actual Chrome assertions. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48892286954) passed browser/validator tests, Rust build and HTTP smoke. Test compares the brief with returned plans, selects full text and confirms no brief when cleared, stale, rejected or unhonored (fault-injected). It does not test system clipboard transfer. Exact integrated-head CI pending.
+- No new data model, solver, dispatch action or deployment; main unchanged. Next: verify integrated CI, then run a synthetic end-to-end acceptance sequence that tests a scheduler decision across an upstream readiness change rather than adding another preview control.
+
+- Integrated KRX-010 head `6830213` passed [CI 48892524263](https://github.com/manavc9/Kronix/actions/runs/48892524263): Rust tests (including Chrome), build and HTTP smoke. Text selection is verified; OS clipboard transfer is not.
+
+## KRX-011 · 2026-12-11 UTC · Cross-role next-bay decision regression
+- Integrated `ff712688de7fbad1d9a999970c274149d71e34a6` (tests only). In fictional Harwick, a scheduler preview for 120026 at revision 1 lost its brief without reload when CSR confirmed materials on 120024. Its rerun at revision 2 included 120024 in bay 1 [8, 10). Browser text matches both returned plans; a reconstructed workspace shows the CSR event is the sole change and the Rust integration check proves persistence across restart.
+- In a separate actual planner unit test, an active repair occupies the single bay on [0, 58). A confirmed-ready priority visit needing three days is deferred, forced_applied is false, and a two-day visit occupies [58, 60). This refusal was tested at planner level, not served UI.
+- Independently inspected pinned tests and [branch CI](https://github.com/manavc9/Kronix/actions/runs/48893370191): browser/validator tests, cargo build and HTTP smoke passed. Exact integrated-head CI pending. Demo roles, one Chrome profile and simulated data only; no main change or deployment. Next: verify integrated CI and map coverage to the approved rebuild plan, then choose the highest-value eligible gap.
+
+- Integrated KRX-011 head `7f871f0` passed [CI 48893609943](https://github.com/manavc9/Kronix/actions/runs/48893609943): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-012 · 2026-12-12 UTC · Legacy acceptance map and shop-duration impact
+- Integrated `599f2a24b840c2b074951742f2ccf7772c239b38`. [Acceptance map](https://github.com/manavc9/Kronix/blob/599f2a24b840c2b074951742f2ccf7772c239b38/v2/WORKFLOW-ACCEPTANCE.md) separates source-inspected legacy behavior from verified, partial, and absent v2 workflows. First and returning visit intake is the next uncovered workflow; proposed first arrival, duplicate open visit, and return-after-close cases do not authorize a new identity schema or migration.
+- Scheduler now displays which active repairs and modeled remaining days were used. In served Chrome, Shop revised fictional 120019 from two to nine days in the same bay. The previous scheduler brief cleared without reload; the rerun showed another visit move to a different bay and later start. Assertions verified the sole update/audit event and fixed bay in both plans.
+- Independently inspected the map, UI change and tests. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48908051829) passed Rust tests (including Chrome), build and HTTP smoke. Exact integrated-head CI pending. No main change or deployment. Next: verify integrated CI; assess whether first/return intake is safely separable from the material identity/model decision before implementation.
+
+- Integrated KRX-012 head `c1725ca` passed [CI 48908266341](https://github.com/manavc9/Kronix/actions/runs/48908266341): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-013 · 2026-12-12 UTC · Intake contract and seeded-readiness test
+- Integrated `f55db173a60edf2f6000569cdfcf59b0c2e1643c` (docs and tests only). [Proposed intake contract](https://github.com/manavc9/Kronix/blob/f55db173a60edf2f6000569cdfcf59b0c2e1643c/v2/INTAKE-CONTRACT.md) separates a narrow fictional label/visit design from durable normalized identity; specifies first arrival, duplicates across facilities, return after closure, stale retries, and unknown readiness. New write path, canonical identity, replay receipts and authority are not implemented or approved.
+- Independently reviewed the seeded HTTP intake test. Pending approval denied advance and unknown materials denied repair start; allowed commands incremented the expected versions, a replay did not change state, and confirmed gates made seeded DEMO 120016 eligible for scheduling. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48920857018) passed tests, build and HTTP smoke; exact integration-head CI follows separately. Main untouched.
+
+- Integrated KRX-013 head `3a4cf80` passed [CI 48921021306](https://github.com/manavc9/Kronix/actions/runs/48921021306): Rust tests (including Chrome), build and HTTP smoke. Intake creation remains a proposal.
+
+## KRX-014 · 2026-12-12 UTC · Buffered manual next-bay replay
+- Integrated `ee1a3fdd9923244fa0d88aa3005538ad64e7a650`. [Replay](https://github.com/manavc9/Kronix/blob/ee1a3fdd9923244fa0d88aa3005538ad64e7a650/v2/BUFFERED-DISPATCH-REPLAY.md) ran through the scheduler HTTP entry point and independently validated both plans. On one fictional Thornfield snapshot, the hand-authored manual sheet and planner chose DEMO 120005 first, bay 3 on day 0. Planner began four of five future repairs earlier and used different bays for two. The manual board kept one spare bay and one clear turnaround day; earlier starts do not prove a better response to disruption.
+- With a two-day ship-ready allowance, both plans met two of five commitments with three unplaced; the two placed commitments both missed at four days. Actual shipping and planner time were not measured. No workspace mutation, main change or deployment. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48932751560) passed tests, build and HTTP smoke; exact integrated-head CI pending. Next: verify integrated CI and compare both policies under the same bounded disruption before interpreting the value of the buffer.
+
+- Integrated KRX-014 head `5e03d8f` passed [CI 48932916457](https://github.com/manavc9/Kronix/actions/runs/48932916457): Rust tests (including browser and replay), build and HTTP smoke.
+
+## KRX-015 · 2026-12-12 UTC · Matched materials-hold replay
+- Integrated `3a54ecb6f42d8125c240467b08e292e121033128`. On the same fictional snapshot, both policies held the common first repair and preserved two active repairs. Relative to each policy's baseline, manual recovery kept all four other starts and bays; the planner advanced all four and changed three bays. Both fell from two to one modeled on-time commitment out of five. Manual stability is due to its retain-bookings rule, not proof of a buffer benefit; cancellation freed capacity in this case. Actual shipping and human time were unmeasured.
+- Independently reviewed all four plan validations and [branch CI](https://github.com/manavc9/Kronix/actions/runs/48964806094) (tests/build/HTTP passed). [Rules/results](https://github.com/manavc9/Kronix/blob/3a54ecb6f42d8125c240467b08e292e121033128/v2/BUFFERED-DISPATCH-REPLAY.md#krx-015--matched-materials-hold). No workspace or main change, no production deployment; exact integrated-head CI pending. Next: verify CI and distinguish comparison evidence from a decision to change the solver.
+
+- Integrated KRX-015 head `7a61e39` passed [CI 48964979923](https://github.com/manavc9/Kronix/actions/runs/48964979923): browser and replay tests, build and HTTP smoke.
+
+## KRX-016 · 2026-12-12 UTC · First and returning synthetic visits
+- Integrated `ba6e34a8e1fc8e5e52dd85ec2bcb9294d5e78fb9`. Existing CSR demo workstation records first and returning visits using exact fictional labels and explicit modeled duration. Each arrives with unknown readiness, no bay, no commitment and a fresh ID. Cross-facility open duplicates, stale submissions and wrong demo role are rejected without mutation. Existing snapshot persists the visit and its one audit event before publishing. No change to persisted layout, identity architecture or real permissions.
+- Independently reviewed mutation and source assertions. Chrome recorded DEMO 900001 in Harwick as visit 55 and then in Thornfield as visit 56 after closure; the old history was preserved, neither arrival scheduled, and concurrent same-revision intake committed once. Restart was covered by the HTTP integration. [Branch CI](https://github.com/manavc9/Kronix/actions/runs/48976216510) passed tests, build and HTTP smoke. Integrated-head CI pending. Scope: loopback-only synthetic preview; no durable identity, aliases, authenticated authorization, or replay receipts. Main untouched.
+
+- Integrated KRX-016 head `073e952` passed [CI 48976438272](https://github.com/manavc9/Kronix/actions/runs/48976438272): Rust tests (including Chrome), build and HTTP smoke.
+
+## KRX-017 · 2026-12-12 UTC · Returning-car visit history
+- Integrated `d1401ddc72f0533f82485128111992a56612b577`. Visit details can show previous closed visits with the exact same fictional car label, using the existing local workspace only. The read-only section separates historical facility, visit ID, recorded commitment and audit from the current visit’s gates, version and audit. No API or permission change.
+- Independently reviewed rendering and [branch CI](https://github.com/manavc9/Kronix/actions/runs/48987161432). Chrome showed new Thornfield visit 56 with unknown gates and its intake action, while prior Harwick visit 55 retained the old commitment and 14 actions. Expanding history generated no write and did not change workspace. Branch tests/build/HTTP smoke passed; exact integrated CI is pending. Demo audit roles are not authenticated; recorded commitment is not shipment. Main untouched.
