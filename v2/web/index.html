@@ -193,11 +193,28 @@ async function previewHold(button){
     }
     const reasons=new Map(hold.hypothetical.exceptions.map(e=>[e.visit_id,e.reason]));
     const names=new Map(cars().map(v=>[v.id,v.car]));
-    const rows=hold.changes.map(c=>'<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+
-      esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
-      (c.after?'':' — '+esc(reasons.get(c.visit_id)))+'</td></tr>').join('');
+    const dated=w.visits.filter(v=>v.facility===facility&&v.committed_day!=null);
+    function modeledOnTime(plan){
+      const estimates=new Map(plan.rows.map(r=>[r.visit_id,r.ship_ready]));
+      return dated.filter(v=>Number.isInteger(estimates.get(v.id))&&estimates.get(v.id)<=v.committed_day).length;
+    }
+    const counts={'Start changed':0,'Bay only':0,'Newly placed':0,'Newly unplaced':0};
+    const rows=hold.changes.map(c=>{
+      const kind=!c.before?'Newly placed':!c.after?'Newly unplaced':
+        c.before.start!==c.after.start?'Start changed':'Bay only';
+      counts[kind]++;
+      return '<tr><th scope="row">'+esc(names.get(c.visit_id))+'</th><td>'+kind+'</td><td>'+
+        esc(placementText(c.before))+'</td><td>'+esc(placementText(c.after))+
+        (c.after?'':' — '+esc(reasons.get(c.visit_id)||'Reason unavailable'))+'</td></tr>';
+    }).join('');
+    const target=plan=>modeledOnTime(plan)+' of '+dated.length;
     result.innerHTML='<p>Hypothetical hold · revision '+esc(revision)+'</p>'+
-      (rows?'<div class="scroll"><table><caption>Changed placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>With hold</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No placements change.</p>')+
+      '<p class="hold-counts">'+Object.entries(counts).map(([label,n])=>label+': '+n).join(' · ')+'</p>'+
+      '<p class="hold-deadlines">Modeled on time among all dated commitments: baseline '+target(hold.baseline)+
+      ' → with hold '+target(hold.hypothetical)+'.</p>'+
+      '<p>Active repairs keep their bays and dates. Estimated ship-ready day is repair end plus two days. '+
+      'Earlier starts alone do not establish better deadline attainment or actual shipment.</p>'+
+      (rows?'<div class="scroll"><table><caption>Changed future repair placements</caption><thead><tr><th>Car</th><th>Change</th><th>Baseline</th><th>With hold</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No placements change.</p>')+
       (reasons.has(visit.id)?'<p>Reason for deferral: '+esc(reasons.get(visit.id))+'</p>':'');
   } catch(e){
     if(button.isConnected)result.textContent='Preview unavailable. '+e.message;
