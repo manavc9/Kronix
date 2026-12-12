@@ -321,6 +321,27 @@ def exercise(driver_url, profile):
         assert js("return document.querySelector('#priority-brief').value") == original_brief
         switch(csr_tab)
         select_visit()
+
+        def queue_row(visit_id):
+            return js(f"""const row=document.querySelector('#csr-queue button[data-id="{visit_id}"]').closest('tr');
+                          return [row.closest('tbody').querySelector('th').innerText,
+                                  ...Array.from(row.cells, c=>c.innerText)];""")
+
+        board_visits = {v["id"]: v for v in before["visits"] if v["facility"] == "Harwick" and v["stage"] != "closed"}
+        assert js("return document.querySelector('#csr-queue caption').innerText") == f"Harwick · workspace revision {before['revision']}"
+        queue_groups = js("""return Array.from(document.querySelectorAll('#csr-queue tbody'),
+                           g=>Array.from(g.querySelectorAll('button'), b=>Number(b.dataset.id)))""")
+        assert sorted(i for group in queue_groups for i in group) == sorted(board_visits)
+        for group in queue_groups:
+            assert group == sorted(group, key=lambda i: (-board_visits[i]["age_days"], i))
+        for visit_id, group, cue in (
+            (24, "Gate follow-up", "Review materials (pending)"),
+            (28, "Gate follow-up", "Review approval (pending) and materials (pending)"),
+            (30, "Shop workflow", "Await shop completion of cleaning"),
+            (32, "Post-repair", "Quality stage recorded; await shop progression"),
+        ):
+            v = board_visits[visit_id]
+            assert queue_row(visit_id) == [group, v["car"], v["stage"].replace("_", " "), cue, f"{v['age_days']}d"]
         assert js("return document.querySelector('#materials').value") == "pending"
         click('#materials option:last-child')
         assert js("return document.querySelector('#materials').value") == "confirmed"
@@ -333,6 +354,10 @@ def exercise(driver_url, profile):
         assert all(committed["audit"][-1][k] == v for k, v in
                    {"role": "csr", "action": "materials", "visit_id": 24}.items())
 
+        wait_for(lambda: queue_row(24)[0] == "Shop workflow", "CSR queue after materials confirmation")
+        assert queue_row(24)[3] == "Ready for scheduling"
+        assert js("return document.querySelector('#csr-queue caption').innerText") == f"Harwick · workspace revision {committed['revision']}"
+        print("Chrome CSR queue passed: materials follow-up became ready for scheduling; cleaning and quality remained distinct.")
         switch(scheduler_tab)
         expected_status = "Connected · revision " + str(committed["revision"])
         wait_for(lambda: js("return document.querySelector('#status').textContent") == expected_status,
