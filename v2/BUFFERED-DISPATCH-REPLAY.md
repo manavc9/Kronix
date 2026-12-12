@@ -50,3 +50,15 @@ In the planner recovery, start days moved earlier for visits 3 (6 → 4), 4 (3 �
 Both policies had one on-time commitment (visit 1), zero placed late commitments and four unplaced commitments (5, 9, 13, 17) after the hold. The manual sheet kept its turnaround gaps and standby bay; removing a booking created capacity, so neither buffer needed to be consumed. Booking stability followed from the retain-bookings recovery rule. The planner used released capacity to advance undated work. Neither policy could repair visit 5 with materials still pending. Timing, labor and actual shipment were unmeasured. [Policy recorded before scoring](https://github.com/manavc9/Kronix/commit/2c4a4348b79e5c607c8288ce3291dcd42d5334d9) · [Observed replay](https://github.com/manavc9/Kronix/actions/runs/48964694269/job/150601690288)
 
 The same reproduction command above now reads the served materials-hold GET for visit 5 and verifies the ordinary workspace and plan after the replay.
+
+## KRX-021 · Recovery with a fragmented repair horizon
+
+Integrated KRX-020 head `3099d63` passed [CI 49025010758](https://github.com/manavc9/Kronix/actions/runs/49025010758). This evaluation compares recoveries from **one shared ordinary greedy baseline**, in contrast to KRX-015's separate initial dispatch sheets.
+
+### Fixture and acceptance fixed before scoring
+
+Use a fresh temporary synthetic snapshot at revision 0 with one Thornfield bay, one crew, and a 60-day horizon. Retain fixed visit 1 on bay 1, days [0, 2), commitment day 5. Three confirmed-ready visits have (repair days, commitment day) of (10, 15) for ID 3, (35, 44) for ID 4, and (20, 60) for ID 5. These lengths deliberately test fragmented free time near the horizon. This is a boundary case, not a representative workload.
+
+Evaluate an unchanged control, a hold on the first ten-day booking (3), and a hold on the longer downstream booking (4). Each materials hold lasts the entire horizon. The greedy result comes from the existing served hold endpoint. Conservative repair freezes every still-feasible existing slot, drops only the held booking, then tries previously deferred ready work in earliest-commitment/ID order, using the earliest contiguous free interval. It cannot move surviving bookings to combine gaps.
+
+Predefined checks: validate the shared baseline and every recovery independently for facility coverage, readiness, durations, bay/crew capacity and horizon. Require exact fixed occupancy, identical input revision and four dated visits throughout. Reconcile active, ready placed, ready deferred and blocked visits. Compare future start-day changes, bay-only changes, newly placed and newly unplaced IDs with the shared baseline. Score placed on-time, placed late and unplaced out of all four commitments under both end-plus-two and end-plus-four allowances. The unchanged control must reproduce the baseline placements. Earlier starts alone are not a score. Actual shipping, planner effort and recovery labor are unmeasured.
