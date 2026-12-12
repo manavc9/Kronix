@@ -1,0 +1,27 @@
+# KRX-014 · Buffered next-bay replay
+
+**Decision.** In the untouched fictional Thornfield seed, both dispatch sheets start DEMO 120005 in bay 3 on day 0. Four later repairs start earlier under the planner. Modeled deadline attainment is identical. This is one deterministic comparison with a hand-authored dispatch sheet; planner labor time and human planning time are unmeasured. [Observed replay output](https://github.com/manavc9/Kronix/actions/runs/48932582276/job/150498197126)
+
+## Inputs and policy
+
+Use workspace revision 0, all 18 nonclosed Thornfield visits, four bays, three interchangeable crews and a 60-day horizon. Each repair continuously occupies one bay and one crew over its half-open interval. IDs 1 and 2 are already in repair in bays 1 and 2 on days [0, 2) and [0, 3). Only IDs 3, 4, 5, 7 and 8 have ready stage and both gates confirmed. The eleven other visits remain visible as exceptions. ID 6 has pending materials. Day 0 is relative to the demo anchor; calculations are independent of its calendar date. [Seed](https://github.com/manavc9/Kronix/blob/3a2eac15d9709b681b28e71a18e2fa910f63f83b/v2/src/domain.rs#L106)
+
+The manual dispatcher protects the dated work first. ID 5 needs six repair days and is due on day 9, so a day-0 start allows one spare day beyond the two-day ship-ready allowance. For the undated ready work, the sheet uses higher priority and then older age, giving IDs 8, 4, 7 and 3. Bay 4 stays available as a spare and each reused bay gets one full day between repairs. No dedicated crew reserve is assumed. The planner receives the same physical limits and gates, with its normal greedy ordering and no additional turnaround buffer. These different headroom policies matter when interpreting earlier starts. [Manual sheet and checks](https://github.com/manavc9/Kronix/blob/bfb4e064842996ea3007dec5d5317c5ce9b0c5bb/v2/tests/buffered_dispatch_replay.py) · [Planner](https://github.com/manavc9/Kronix/blob/3a2eac15d9709b681b28e71a18e2fa910f63f83b/v2/src/planner.rs)
+
+## Observations
+
+| Future visit ID | Manual bay | Planner bay | Manual start day | Planner start day |
+|---|---:|---:|---:|---:|
+| 5 | 3 | 3 | 0 | 0 |
+| 8 | 1 | 1 | 3 | 2 |
+| 4 | 2 | 2 | 4 | 3 |
+| 7 | 3 | 1 | 7 | 6 |
+| 3 | 1 | 3 | 8 | 6 |
+
+**Deadline denominator.** Five visits have commitments. With estimated ship-ready day equal to repair end plus two, both plans meet the dates for IDs 1 and 5, miss zero among placed work, and have no placement for committed IDs 9, 13 and 17. That is two modeled on-time placements out of five commitments, or two of two among the placed, dated visits. Four future starts and two future bays differ out of five eligible future repairs. Existing repairs keep their actual bays and remaining durations.
+
+**Sensitivity.** Holding placements fixed and scoring with a four-day allowance instead moves IDs 1 and 5 past their dates in both sheets. The three unplaced commitments stay unplaced. Neither allowance establishes actual departure, on-time delivery, dispatch productivity or the relative value of keeping spare capacity under disruption.
+
+## Reproduce
+
+From `v2/`, run `cargo test --test readiness_workflow -- --nocapture`. The integration test launches the ordinary preview with a fresh temporary database and reads `/api/workspace` and `/api/plan?facility=Thornfield` before issuing any commands. It passes the exact workspace and baseline to the replay. Both sheets go through the independent feasibility and coverage validator; the harness also checks the manual buffer and prints separate start, bay and deadline results. The replay uses the scheduler's HTTP entry point. The seeded browser interactions elsewhere in the suite cover other workflows. [HTTP test](https://github.com/manavc9/Kronix/blob/bfb4e064842996ea3007dec5d5317c5ce9b0c5bb/v2/tests/readiness_workflow.rs)
