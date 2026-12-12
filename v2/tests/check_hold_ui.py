@@ -223,6 +223,57 @@ def exercise(driver_url, profile):
         assert ["/api/scenarios/materials-hold?facility=Thornfield&visit_id=8", "GET"] in requests
         assert all(method == "GET" for _, method in requests)
 
+        # Score the two real payloads independently of their precomputed changes.
+        dated = {v["id"]: v["committed_day"] for v in workspace_before["visits"]
+                 if v["facility"] == "Thornfield" and v["committed_day"] is not None}
+        seen = set()
+        for held in (8, 5):
+            if held != 8:
+                click(f'[data-id="{held}"]')
+                click("#preview-hold")
+                wait_for(lambda: "Materials unconfirmed" in status(), "dated visit hold")
+            response = read_api(f"/api/scenarios/materials-hold?facility=Thornfield&visit_id={held}")
+            altered = copy.deepcopy(workspace_before)
+            next(v for v in altered["visits"] if v["id"] == held)["materials"] = "pending"
+            scores, plans, fixed = [], [], []
+            for snapshot, projection in ((workspace_before, response["baseline"]),
+                                         (altered, response["hypothetical"])):
+                validate_plan(snapshot, "Thornfield", projection)
+                scores.append(sum(r["visit_id"] in dated and r["end"] + 2 <= dated[r["visit_id"]]
+                                  for r in projection["rows"]))
+                plans.append({r["visit_id"]: r for r in projection["rows"] if not r["fixed"]})
+                fixed.append([r for r in projection["rows"] if r["fixed"]])
+            assert fixed[0] == fixed[1]
+            prior, later = plans
+            counts = {"Start changed": 0, "Bay only": 0, "Newly placed": 0, "Newly unplaced": 0}
+            classified = []
+            for i in sorted(prior.keys() | later.keys()):
+                if i not in prior:
+                    kind = "Newly placed"
+                elif i not in later:
+                    kind = "Newly unplaced"
+                elif prior[i]["start"] != later[i]["start"]:
+                    kind = "Start changed"
+                elif prior[i]["bay"] != later[i]["bay"]:
+                    kind = "Bay only"
+                else:
+                    continue
+                counts[kind] += 1
+                seen.add(kind)
+                classified.append([(prior.get(i) or later[i])["car"], kind])
+            assert js("""return [...document.querySelectorAll('#hold-result tbody tr')]
+                       .map(r=>[r.cells[0].textContent,r.cells[1].textContent])""") == classified
+            assert js("return document.querySelector('.hold-counts').textContent") == " · ".join(
+                f"{kind}: {count}" for kind, count in counts.items())
+            assert js("return document.querySelector('.hold-deadlines').textContent") == (
+                f"Modeled on time among all dated commitments: baseline {scores[0]} of {len(dated)} "
+                f"→ with hold {scores[1]} of {len(dated)}.")
+            assert len(dated) == 5
+            print(f"Chrome hold {held}: {counts}; modeled on time {scores[0]}/{len(dated)} -> {scores[1]}/{len(dated)}")
+        assert {"Start changed", "Bay only", "Newly unplaced"} <= seen
+        assert workspace_before == read_api("/api/workspace")
+        assert ordinary == read_api("/api/plan?facility=Thornfield")
+
         # Only the fault cases intercept responses. The comparison above used Axum.
         js("""const original = window.fetch.bind(window);
               window.fetch = async (url, opts) => {
