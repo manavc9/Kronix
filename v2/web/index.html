@@ -15,6 +15,12 @@ function metric(label,val){return '<div class="metric"><span class="muted">'+esc
 function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
 function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
 let top=role==='scheduler'?'<h2>Dispatch laboratory</h2><p class="muted">Confirmed-ready work only. Existing occupancy fixed. Projected ship-ready = repair completion + assumed two days.</p><div class="actions"><select id="force" aria-label="First future repair"><option value="">Baseline priority</option>'+vs.filter(ready).map(v=>'<option value="'+v.id+'">'+esc(v.car)+' first</option>').join('')+'</select><button class="primary" id="run">Compare scenario</button></div><div id="scenario"></div><h3>Hypothetical crew reduction</h3><p id="crew-help">One fewer crew each day for the 60-day repair horizon. Active repairs keep their bays and dates.</p><button type="button" id="preview-crew" aria-describedby="crew-help" aria-controls="crew-result">Preview one fewer crew</button><div id="crew-result" role="status"></div>':role==='shop'?'<h2>Actual bay occupancy</h2><div class="actions">'+Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>{const v=vs.find(v=>v.bay===i+1&&v.stage==='repair');return '<div class="metric">Bay '+(i+1)+'<br><b style="font-size:15px">'+esc(v?.car||'Open')+'</b></div>'}).join('')+'</div>':role==='csr'?'<h2>Approval & material exception queue</h2>':'<h2>Cross-functional visit register</h2>';
+if(role==='csr')top+='<details><summary>Record a demo arrival</summary>'+
+  '<form id="demo-arrival" data-revision="'+w.revision+'" data-facility="'+esc(facility)+'">'+
+  '<label class="field">Fictional car label<input name="car" required pattern="DEMO [0-9]{6}" maxlength="11" placeholder="DEMO 120055"></label>'+
+  '<label class="field">Modeled repair days<input type="number" name="repair_days" required min="1" max="60" step="1"></label>'+
+  '<p>Arrival at '+esc(facility)+' starts in Intake with unknown approval and materials. Demo customer, priority 0 and age 0 are assigned.</p>'+
+  '<button type="submit">Record arrival</button></form></details>';
 const filtered=vs.filter(v=>(v.car+' '+v.customer+' '+stage(v)).toLowerCase().includes(search.toLowerCase())).sort((a,b)=>role==='csr'?Number(b.approval!=='confirmed')-Number(a.approval!=='confirmed')||b.age_days-a.age_days:a.id-b.id);
 $('work').innerHTML=top+'<h2 style="margin-top:24px">Active visits</h2><label>Find car <input id="search" placeholder="Car, customer or stage" value="'+esc(search)+'"></label><div class="scroll"><table><thead><tr><th>Car</th><th>Stage</th><th>Approval</th><th>Materials</th><th>Age</th><th>Commit day</th></tr></thead><tbody>'+filtered.map(v=>'<tr class="'+(v.id===selected?'selected':'')+'"><td><button data-id="'+v.id+'">'+esc(v.car)+'</button></td><td><span class="pill '+(ready(v)?'ready':'')+'">'+esc(stage(v))+'</span></td><td>'+esc(v.approval)+'</td><td>'+esc(v.materials)+'</td><td>'+v.age_days+'d</td><td>'+esc(v.committed_day??'—')+'</td></tr>').join('')+'</tbody></table></div>';
 if($('force'))$('force').value=force;if(plan)renderPlan()}
@@ -174,6 +180,27 @@ $('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · Current 
   '<p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+
   recentActions(v.id)+controls}
 
+document.addEventListener('submit',async e=>{
+  const form=e.target;
+  if(form.id!=='demo-arrival')return;
+  e.preventDefault();
+  const button=form.querySelector('button');
+  if(button.disabled||role!=='csr')return;
+  button.disabled=true;
+  $('error').textContent='';
+  const request={expected_revision:Number(form.dataset.revision),role,facility:form.dataset.facility,
+    car:form.elements.car.value,repair_days:form.elements.repair_days.valueAsNumber};
+  try {
+    const next=await api('/api/intake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+    if(next.revision>=w.revision)w=next;
+    if(facility===request.facility&&role==='csr'){
+      selected=next.audit[next.audit.length-1].visit_id;
+      search='';
+    }
+    plan=null;
+    render();
+  } catch(err){error(err);await refresh()} finally{button.disabled=false}
+});
 document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!w)return;try{$('error').textContent='';if(t.id==='preview-crew'){await previewCrew(t)}else if(t.id==='preview-hold'){await previewHold(t)}else if(t.dataset.role){role=t.dataset.role;render()}else if(t.dataset.id){selected=Number(t.dataset.id);render()}else if(t.id==='run'){await comparePriority(t)}else if(t.dataset.action){const v=w.visits.find(v=>v.id===selected),a=t.dataset.action;const value=$(a)?.value??t.dataset.value;t.disabled=true;try{w=await api('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visit_id:v.id,expected_version:v.version,role,action:a,value})});plan=null;render()}finally{t.disabled=false}}}catch(err){error(err)}});
 $('facility').addEventListener('change',()=>{facility=$('facility').value;selected=null;force='';plan=null;render()});
 document.addEventListener('change',e=>{if(e.target.id==='search'){search=e.target.value;renderWork()}if(e.target.id==='force'){force=e.target.value;priorityRequest++;plan=null;$('scenario').replaceChildren()}});
