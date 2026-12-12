@@ -170,10 +170,13 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .status()
         .expect("python3 required for scheduler UI checks");
     assert!(browser.success(), "scheduler UI check failed");
-    let after_browser = get(workspace);
+    check_seeded_intake();
+    let before_restart = get(workspace);
+    let ready_plan = get("/api/plan?facility=Thornfield&force=16");
     drop(restarted);
     let _restored = Server::start(&db);
-    assert_eq!(get(workspace), after_browser);
+    assert_eq!(get(workspace), before_restart);
+    assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
 }
 
@@ -238,5 +241,58 @@ fn check_post_repair_lifecycle() {
     let repeat = json!({"visit_id": id, "expected_version": state["visits"][index]["version"],
                         "role": "csr", "action": "advance"});
     assert!(request("/api/command", Some(&repeat), "400").contains("transition not permitted"));
+    assert_eq!(get(workspace), state);
+}
+
+fn check_seeded_intake() {
+    let workspace = "/api/workspace";
+    let priority = "/api/plan?facility=Thornfield&force=16";
+    let mut state = get(workspace);
+    let index = state["visits"].as_array().unwrap().iter()
+        .position(|v| v["car"] == "DEMO 120016").unwrap();
+    assert_eq!(state["visits"][index]["id"], 16);
+    assert_eq!(state["visits"][index]["stage"], "intake");
+    assert_eq!(state["visits"][index]["approval"], "pending");
+    assert_eq!(state["visits"][index]["materials"], "unknown");
+
+    // Each row names the only visit field an accepted command may change.
+    for (role, action, value, change) in [
+        ("csr", "advance", "", Some(("stage", "inspection"))),
+        ("csr", "advance", "", Some(("stage", "estimate"))),
+        ("csr", "advance", "", Some(("stage", "awaiting_approval"))),
+        ("csr", "advance", "", None),
+        ("csr", "approval", "confirmed", Some(("approval", "confirmed"))),
+        ("csr", "advance", "", Some(("stage", "cleaning"))),
+        ("shop", "advance", "", Some(("stage", "ready"))),
+        ("shop", "start", "3", None),
+        ("csr", "materials", "confirmed", Some(("materials", "confirmed"))),
+    ] {
+        assert!(request(priority, None, "400").contains("not confirmed ready"));
+        let version = state["visits"][index]["version"].as_u64().unwrap();
+        let command = json!({"visit_id":16, "expected_version":version, "role":role,
+                             "action":action, "value":value});
+        if let Some((field, updated)) = change {
+            let next: Value = serde_json::from_str(&request("/api/command", Some(&command), "200")).unwrap();
+            let revision = state["revision"].as_u64().unwrap() + 1;
+            let event = next["audit"].as_array().unwrap().last().unwrap();
+            assert_eq!(event["visit_id"], 16);
+            assert_eq!(event["revision"], revision);
+            assert_eq!(event["role"], role);
+            assert_eq!(event["action"], action);
+            state["visits"][index][field] = json!(updated);
+            state["visits"][index]["version"] = json!(version + 1);
+            state["revision"] = json!(revision);
+            state["audit"].as_array_mut().unwrap().push(event.clone());
+            assert_eq!(next, state);
+            assert!(request("/api/command", Some(&command), "400").contains("Stale visit"));
+        } else {
+            request("/api/command", Some(&command), "400");
+        }
+        assert_eq!(get(workspace), state);
+    }
+    let plan = get(priority);
+    assert_eq!(plan["proposed"]["revision"], state["revision"]);
+    assert!(contains_visit(&plan["proposed"]["rows"], &json!(16)));
+    assert!(!contains_visit(&plan["proposed"]["exceptions"], &json!(16)));
     assert_eq!(get(workspace), state);
 }
