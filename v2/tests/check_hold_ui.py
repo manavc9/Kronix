@@ -370,6 +370,46 @@ def exercise(driver_url, profile):
         print(f"Chrome two-tab workflow passed: CSR confirmed DEMO 120024; scheduler polled "
               f"revision {before['revision']} -> {committed['revision']} without reload, showed "
               "the ready option and hold preview, and reported a rejected stale write; workspace matched.")
+        # Shop revises one active repair while the scheduler has a decision open.
+        route = "/api/plan?facility=Harwick&force=26"
+        old_plan = read_api(route)
+        old_slot = placements(old_plan["baseline"])[26]
+        click("#active-work summary")
+        assert "DEMO 120019 · Bay 1 · 2 modeled repair days remaining" in evidence("#active-work")
+        switch(csr_tab)
+        click('[data-role="shop"]')
+        click('[data-id="19"]')
+        assert js("return document.querySelector('#found_work').value") == "2"
+        js("document.querySelector('#found_work').value='9'")
+        click('[data-action="found_work"]')
+        wait_for(lambda: workspace()["revision"] == committed["revision"] + 1, "remaining work update")
+        updated = workspace()
+        event = updated["audit"][-1]
+        assert (event["role"], event["action"], event["visit_id"], event["revision"]) == (
+            "shop", "found_work", 19, updated["revision"])
+        expected = copy.deepcopy(committed)
+        expected["revision"] += 1
+        repair = next(v for v in expected["visits"] if v["id"] == 19)
+        repair.update(repair_days=9, version=repair["version"] + 1)
+        expected["audit"].append(event)
+        assert updated == expected
+
+        switch(scheduler_tab)
+        wait_for(lambda: evidence("#status") == f"Connected · revision {updated['revision']}", "shop revision poll")
+        assert js("return performance.timeOrigin") == original_page
+        assert not js("return !!document.querySelector('#priority-brief')")
+        run_decision(updated)
+        click("#active-work summary")
+        assert "DEMO 120019 · Bay 1 · 9 modeled repair days remaining" in evidence("#active-work")
+        changed_plan = read_api(route)
+        new_slot = placements(changed_plan["baseline"])[26]
+        assert new_slot["start"] > old_slot["start"]
+        assert old_slot["bay"] != new_slot["bay"]
+        for projection in ("baseline", "proposed"):
+            fixed = next(r for r in changed_plan[projection]["rows"] if r["visit_id"] == 19)
+            assert fixed["fixed"] and (fixed["bay"], fixed["start"], fixed["end"]) == (1, 0, 9)
+        assert workspace() == updated
+        print(f"Shop remaining days 2 -> 9 in bay 1; scheduler baseline for DEMO 120026: {old_slot} -> {new_slot}.")
     finally:
         call("DELETE", path)
 
