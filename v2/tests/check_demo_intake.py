@@ -69,6 +69,7 @@ def check_intake(click, js, read_api, wait_for):
     denied(dict(request, repair_days=0), "1–60")
     click('[data-role="csr"]')
     first = arrival("Harwick", 3)
+    assert not js("return !!document.querySelector('#previous-visits')")
     denied(request, "Stale workspace")
     denied(dict(request, facility="Thornfield", expected_revision=workspace()["revision"]), "open visit")
 
@@ -91,6 +92,35 @@ def check_intake(click, js, read_api, wait_for):
     returned = arrival("Thornfield", 5)
     assert returned > first
     assert workspace()["visits"][:-1] == closed["visits"]
+
+    # Expand the local snapshot's closed record; opening history issues no command.
+    history_snapshot = workspace()
+    js("""window.historyWrites = [];
+          const original = window.fetch.bind(window);
+          window.fetch = (url, opts) => {
+              if ((opts?.method || 'GET') !== 'GET') window.historyWrites.push(String(url));
+              return original(url, opts);
+          };""")
+    click("#previous-visits summary")
+    assert js("return document.querySelector('#previous-visits details').open")
+    assert js("return document.querySelector('#previous-visits summary').innerText") == f"Visit {first} · Harwick · closed"
+    assert "Recorded outbound commitment: Day 20" in js("return document.querySelector('#previous-visits').innerText")
+    assert not js("return !!document.querySelector('#previous-visits button, #previous-visits input, "
+                  "#previous-visits select, #previous-visits textarea, #previous-visits [data-action]')")
+    def recorded(visit_id):
+        return [f"Revision {a['revision']} · {a['role']} · {a['action']} · {a['at']}"
+                for a in reversed(history_snapshot["audit"]) if a["visit_id"] == visit_id]
+    assert js("return [...document.querySelectorAll('#previous-visits li')].map(e=>e.innerText)") == recorded(first)
+    current_actions = js("""return [...document.querySelectorAll('section[aria-labelledby="activity-title"] li')]
+                              .map(e=>e.innerText)""")
+    assert len(current_actions) == 1 and current_actions == recorded(returned)
+    assert js("return document.querySelector('#visit-version').innerText") == f"Visit {returned} · Version 0 · 5 modeled repair days"
+    assert js("return document.querySelector('#visit-stage').innerText") == "intake"
+    assert js("return [document.querySelector('#approval').value, document.querySelector('#materials').value]") == ["unknown", "unknown"]
+    assert js("return window.historyWrites") == []
+    assert workspace() == history_snapshot
+    print(f"Chrome history passed: current visit {returned} version 0; read-only closed visit "
+          f"{first}, Harwick, commitment day 20 and {len(recorded(first))} matching audit actions.")
 
     # Two valid requests from one revision cannot each create an arrival.
     label = "DEMO 900002"
