@@ -11,6 +11,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 
+from check_demo_intake import check_intake
 from validate_plan import validate_plan
 from check_materials_hold import placements
 
@@ -410,6 +411,7 @@ def exercise(driver_url, profile):
             assert fixed["fixed"] and (fixed["bay"], fixed["start"], fixed["end"]) == (1, 0, 9)
         assert workspace() == updated
         print(f"Shop remaining days 2 -> 9 in bay 1; scheduler baseline for DEMO 120026: {old_slot} -> {new_slot}.")
+        check_intake(click, js, read_api, wait_for)
     finally:
         call("DELETE", path)
 
