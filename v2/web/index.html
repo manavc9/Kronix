@@ -65,10 +65,14 @@ function priorityPlacements(){
     brief='<div class="field"><label for="priority-brief">Copyable decision brief</label>'+
       '<textarea id="priority-brief" readonly rows="7">'+esc(lines.join('\n'))+'</textarea></div>';
   }
+  const active=plan.baseline.rows.filter(r=>r.fixed).map(r=>'<li>'+esc(r.car+' · Bay '+r.bay+
+    ' · '+(r.end-r.start)+' modeled repair days remaining')+'</li>').join('');
+  const occupancy='<details id="active-work"><summary>Active repairs used in this comparison</summary>'+
+    (active?'<ul>'+active+'</ul>':'<p>No active repair occupies a bay.</p>')+'</details>';
   return '<section id="next-bay"><h2>Next repair placement</h2><p id="priority-outcome">'+esc(car?.car)+' · '+outcome+
     '</p><p>First among future repairs by modeled start day, then bay number. Day 0 is '+esc(w.anchor)+'.</p>'+
     '<div class="scroll"><table><caption>Selected visit and changed future repair placements</caption><thead><tr><th>Car</th><th>Baseline</th><th>Priority preview</th></tr></thead><tbody>'+
-    tableRows+'</tbody></table></div>'+
+    tableRows+'</tbody></table></div>'+occupancy+
     (others.length?'':'<p>No other future repair placement changes.</p>')+brief+'</section>';
 }
 function renderPlan(){const el=$('scenario');if(!el||!plan)return;const p=plan.proposed, b=plan.baseline;const horizon=Math.max(30,...p.rows.map(r=>r.end));const lanes=Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>'<div class="lane"><span>Bay '+(i+1)+'</span><div class="track">'+p.rows.filter(r=>r.bay===i+1).map(r=>'<div class="bar '+(r.fixed?'fixed ':'')+(r.late?'late':'')+'" style="left:'+100*r.start/horizon+'%;width:'+100*(r.end-r.start)/horizon+'%" title="'+esc(r.car+' · day '+r.start+'–'+r.end)+'">'+esc(r.car)+'</div>').join('')+'</div></div>').join('');
