@@ -453,6 +453,7 @@ def exercise(driver_url, profile):
               };""")
         click('[data-role="control"]')
         click('#facility option:nth-child(2)')
+        click("#refresh-commitments")
         wait_for(lambda: js("return document.querySelector('#commitment-result')?.innerText.includes('Harwick · workspace')"),
                  "Harwick commitment view")
         served = read_api("/api/plan?facility=Harwick")["baseline"]
