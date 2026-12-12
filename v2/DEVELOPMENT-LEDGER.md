@@ -124,3 +124,5 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-017 · 2026-12-12 UTC · Returning-car visit history
 - Integrated `d1401ddc72f0533f82485128111992a56612b577`. Visit details can show previous closed visits with the exact same fictional car label, using the existing local workspace only. The read-only section separates historical facility, visit ID, recorded commitment and audit from the current visit’s gates, version and audit. No API or permission change.
 - Independently reviewed rendering and [branch CI](https://github.com/manavc9/Kronix/actions/runs/48987161432). Chrome showed new Thornfield visit 56 with unknown gates and its intake action, while prior Harwick visit 55 retained the old commitment and 14 actions. Expanding history generated no write and did not change workspace. Branch tests/build/HTTP smoke passed; exact integrated CI is pending. Demo audit roles are not authenticated; recorded commitment is not shipment. Main untouched.
+
+- Integrated KRX-017 head `7b63562` passed [CI 48987350118](https://github.com/manavc9/Kronix/actions/runs/48987350118): Rust tests (including Chrome), build and HTTP smoke.
