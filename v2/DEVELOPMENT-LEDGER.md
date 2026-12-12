@@ -130,3 +130,5 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-018 · 2026-12-12 UTC · CSR follow-up queue
 - Integrated `c2a39cbba861c0fed4bc1e21c38e312912e2f304`. Customer service now sees distinct gate follow-up, CSR workflow, shop workflow, and post-repair groups, with facility, revision, and recorded demo age. Existing visit controls remain available. No new API, write action, clock, or source of truth.
 - Independently reviewed UI and [branch CI](https://github.com/manavc9/Kronix/actions/runs/48999708319). Chrome verified DEMO 120024 moved from materials follow-up to ready after exactly one permitted update and audit action, distinguished combined gates, cleaning and quality, and excluded closed visits. Branch tests, build and HTTP smoke passed. Exact integrated CI is pending; main unchanged. Next: verify integrated CI and address the highest-value remaining operator workflow.
+
+- Integrated KRX-018 head `4585c7c` passed [CI 48999933462](https://github.com/manavc9/Kronix/actions/runs/48999933462): Rust tests (including Chrome), build and HTTP smoke.
