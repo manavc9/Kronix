@@ -25,3 +25,13 @@ The manual dispatcher protects the dated work first. ID 5 needs six repair days 
 ## Reproduce
 
 From `v2/`, run `cargo test --test readiness_workflow -- --nocapture`. The integration test launches the ordinary preview with a fresh temporary database and reads `/api/workspace` and `/api/plan?facility=Thornfield` before issuing any commands. It passes the exact workspace and baseline to the replay. Both sheets go through the independent feasibility and coverage validator; the harness also checks the manual buffer and prints separate start, bay and deadline results. The replay uses the scheduler's HTTP entry point. The seeded browser interactions elsewhere in the suite cover other workflows. [HTTP test](https://github.com/manavc9/Kronix/blob/bfb4e064842996ea3007dec5d5317c5ce9b0c5bb/v2/tests/readiness_workflow.rs)
+
+## KRX-015 · Matched materials hold
+
+### Replay rules fixed before scoring
+
+Reuse the original seed, physical capacity, manual sheet and ordinary planner baseline above. Apply the hold to the **common next repair** identified by KRX-014, visit 5, before day 0 starts. The served synthetic materials-hold scenario changes only its materials gate to pending through day 60. No active repair has started on visit 5. Both policies see the same changed input and neither receives a release date.
+
+- Manual recovery removes the held repair. Keep the remaining bookings on their original days and bays when feasible. Removing a single booking from this feasible sheet cannot add a conflict. Keep the one-day bay turnaround and bay 4 reserve.
+- Planner recovery uses the existing materials-hold GET and its ordinary greedy recomputation on the same revision. Active occupancy stays fixed. Its physical limits match the manual sheet; the manual turnaround and standby bay are policy choices.
+- Score each policy against **its own** original placements. Count newly unplaced and newly scheduled visits separately. Among future visits placed in both versions, list changed start days and changed bays separately. Count all five commitments, including those with no slot, using modeled repair end plus two days. This evaluates one material disruption. It does not test recovery after materials arrive.
