@@ -98,6 +98,15 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     let version = car["version"].as_u64().unwrap();
     assert_eq!(car["materials"], "pending");
     let blocked = get(plan);
+    let replay_input = dir.0.join("buffered-dispatch.json");
+    fs::write(&replay_input, serde_json::to_vec(&(&initial, &blocked["baseline"])).unwrap()).unwrap();
+    let replay = Command::new("python3")
+        .args(["-B", "tests/buffered_dispatch_replay.py"])
+        .arg(&replay_input)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status().expect("python3 required for buffered dispatch replay");
+    assert!(replay.success(), "buffered dispatch replay failed");
+    assert_eq!(get(workspace), initial);
     assert!(contains_visit(&blocked["baseline"]["exceptions"], id));
     assert!(!contains_visit(&blocked["baseline"]["rows"], id));
 
