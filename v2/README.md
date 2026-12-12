@@ -9,6 +9,8 @@ cargo run
 ```
 Open http://127.0.0.1:8080 in two tabs, switch workstations, change a gate and observe revision polling. Set KRONIX_DB to a separate local path for a fresh workspace. Never expose this demo to a network: role selection is not authentication.
 
+For first and returning synthetic visits, open **Customer service → Record a demo arrival**. See the [local intake contract](INTAKE-CONTRACT.md) for inputs, defaults and retry behavior.
+
 ## Walkthrough
 1. Customer service: select DEMO 120006, confirm materials.
 2. Scheduler: compare baseline and prioritize that ready car; inspect changed dates and exceptions.
@@ -34,7 +36,7 @@ curl -fsS 'http://127.0.0.1:8080/api/scenarios/materials-hold?facility=Thornfiel
 The response contains the baseline and hypothetical plans at the same workspace revision. In the hypothetical plan, the visit’s materials gate is pending for the entire planning horizon. The changes list shows each affected visit’s bay and half-open day interval before and after the hold. A null placement means the visit has no scheduled repair slot in that plan. The ordinary plan, gate and audit remain as they were. The preview has no modeled materials release date.
 
 ## Explicit limits
-This is a working-source candidate, not a verified release. No credentials, company data, or vendor connections. No legacy database migration. No intake creation, detailed work orders, billing, cleaning capacity, shift calendars, trade skills, yard tracks, inspection/paint capacity, actual outbound handling or schedule apply. Day indices use a fixed demo anchor; remaining duration is manually updated, not automatically decremented. Ship-ready is a two-day assumption, not an SLA. Greedy dispatch is not optimal; no probabilistic model yet. Polling rather than push. SQLite snapshot is single-process only. Audit is not tamper-resistant. Role commands enforce workflow rules but trust the selected demo role. Do not use for real operating decisions.
+This is a working-source candidate, not a verified release. No credentials, company data, or vendor connections. No legacy database migration. No production intake, detailed work orders, billing, cleaning capacity, shift calendars, trade skills, yard tracks, inspection/paint capacity, actual outbound handling or schedule apply. Day indices use a fixed demo anchor; remaining duration is manually updated, not automatically decremented. Ship-ready is a two-day assumption, not an SLA. Greedy dispatch is not optimal; no probabilistic model yet. Polling rather than push. SQLite snapshot is single-process only. Audit is not tamper-resistant. Role commands enforce workflow rules but trust the selected demo role. Do not use for real operating decisions.
 
 ## Acceptance gates before pilot
 Run CI; verify two-tab synchronization, stale-command rejection, restart persistence and scheduling invariants; compare against legacy workflow inventory; implement real identity, facility authorization, PostgreSQL migrations, transactional outbox, backup/recovery, idempotency, external integration contracts, and replay tests. See ARCHITECTURE.md.
