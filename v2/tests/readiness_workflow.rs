@@ -191,6 +191,7 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
     drop(_restored);
+    replay_estimate_boundary(initial.clone(), &dir.0);
     replay_fragmented_horizon(initial, &dir.0);
 }
 
@@ -326,12 +327,7 @@ fn replay_fragmented_horizon(mut seed: Value, dir: &Path) {
     }
     // Load only this fictional fixture into a separate temporary preview database.
     let db = dir.join("fragmented.db");
-    let connection = rusqlite::Connection::open(&db).unwrap();
-    connection.execute_batch("CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)").unwrap();
-    connection.execute("INSERT INTO workspace VALUES (1, ?1)", [seed.to_string()]).unwrap();
-    drop(connection);
-
-    let _server = Server::start(&db);
+    let _server = start_fixture(&db, &seed);
     let snapshot = get("/api/workspace");
     assert_eq!(snapshot, seed);
     let plan_route = "/api/plan?facility=Thornfield";
@@ -346,4 +342,32 @@ fn replay_fragmented_horizon(mut seed: Value, dir: &Path) {
     assert!(status.success(), "fragmented-horizon replay failed");
     assert_eq!(get("/api/workspace"), snapshot);
     assert_eq!(get(plan_route), baseline);
+}
+
+fn start_fixture(db: &Path, seed: &Value) -> Server {
+    let connection = rusqlite::Connection::open(db).unwrap();
+    connection.execute_batch("CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)").unwrap();
+    connection.execute("INSERT INTO workspace VALUES (1, ?1)", [seed.to_string()]).unwrap();
+    drop(connection);
+
+    Server::start(db)
+}
+
+fn replay_estimate_boundary(mut seed: Value, dir: &Path) {
+    seed["facilities"].as_array_mut().unwrap().truncate(1);
+    seed["facilities"][0]["bays"] = json!(1);
+    seed["facilities"][0]["crews"] = json!(1);
+    let visits = seed["visits"].as_array_mut().unwrap();
+    visits.retain(|v| matches!(v["id"].as_u64(), Some(1 | 3 | 6)));
+    visits[1]["repair_days"] = json!(3);
+    visits[1]["committed_day"] = json!(7);
+    for estimate in [1, 4] {
+        seed["visits"][2]["repair_days"] = json!(estimate);
+        let db = dir.join(format!("estimate-{estimate}.db"));
+        let _server = start_fixture(&db, &seed);
+        assert_eq!(get("/api/workspace"), seed);
+        let status = Command::new("python3").args(["-B", "tests/estimate_boundary.py"])
+            .arg(estimate.to_string()).current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
+        assert!(status.success(), "estimate boundary failed for {estimate} days");
+    }
 }
