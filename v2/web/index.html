@@ -156,11 +156,31 @@ function repairReadiness(v){
   if(v.materials!=='confirmed')blockers.push('Materials '+v.materials);
   return blockers.join(' · ');
 }
+function auditLine(a){
+  return '<li>'+esc('Revision '+a.revision+' · '+a.role+' · '+a.action+' · '+a.at)+'</li>';
+}
+function previousVisits(current){
+  if(current.car.length!==11||!/^DEMO [0-9]{6}$/.test(current.car))return '';
+  const prior=w.visits.filter(v=>v.car===current.car&&v.stage==='closed'&&v.id<current.id)
+    .sort((a,b)=>b.id-a.id);
+  if(!prior.length)return '';
+  return '<section id="previous-visits" aria-labelledby="previous-title"><h3 id="previous-title">Previous closed visits</h3>'+
+    prior.map(v=>{
+      const actions=w.audit.filter(a=>a.visit_id===v.id).reverse();
+      const commitment=v.committed_day==null?'None recorded':'Day '+v.committed_day;
+      return '<details><summary>'+esc('Visit '+v.id+' · '+v.facility+' · '+stage(v))+'</summary>'+
+        '<p>Recorded outbound commitment: '+esc(commitment)+'</p>'+
+        '<h4>Recorded actions for visit '+esc(v.id)+'</h4>'+
+        (actions.length?'<p class="muted">Revision · demo role · action · recorded time</p><ol>'+
+          actions.map(auditLine).join('')+'</ol>':'<p>No recorded actions for this closed visit.</p>')+
+        '</details>';
+    }).join('')+'</section>';
+}
 function recentActions(visitId){
   const actions=w.audit.filter(a=>a.visit_id===visitId).slice(-8).reverse();
   return '<section aria-labelledby="activity-title"><h3 id="activity-title">Latest recorded actions</h3>'+
     (actions.length?'<p class="muted">Revision, demo role, action and time recorded.</p><ol>'+
-      actions.map(a=>'<li>'+esc('Revision '+a.revision+' · '+a.role+' · '+a.action+' · '+a.at)+'</li>').join('')+'</ol>':
+      actions.map(auditLine).join('')+'</ol>':
       '<p>No recorded actions for this visit.</p>')+'</section>';
 }
 function renderDetail(){const v=w.visits.find(v=>v.id===selected&&v.facility===facility);if(!v){$('detail').innerHTML='<h2>Visit intelligence</h2><p class="muted">Select a car to inspect its current state, update it from your workstation and review its activity history.</p>';return}const action=(a,label,value='')=>'<button data-action="'+a+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
@@ -175,10 +195,10 @@ if(role==='scheduler'&&ready(v)){
 }
 if(['csr','shop','scheduler'].includes(role))controls+='<div class="field"><label>Shared note</label><input id="note" maxlength="1000" value="'+esc(v.note)+'">'+action('note','Save note')+'</div>';
 $('detail').innerHTML='<h2>'+esc(v.car)+'</h2><p>'+esc(v.customer)+' · Current stage: <span id="visit-stage">'+esc(stage(v))+'</span></p>'+
-  '<p class="muted">Version '+v.version+' · '+v.repair_days+' modeled repair days</p>'+
+  '<p class="muted" id="visit-version">Visit '+esc(v.id)+' · Version '+v.version+' · '+v.repair_days+' modeled repair days</p>'+
   '<h3>Current repair readiness</h3><p id="repair-readiness">'+esc(repairReadiness(v))+'</p>'+
   '<p>Approval: '+esc(v.approval)+'<br>Materials: '+esc(v.materials)+'<br>Bay: '+esc(v.bay??'Unassigned')+'</p>'+
-  recentActions(v.id)+controls}
+  recentActions(v.id)+controls+previousVisits(v)}
 
 document.addEventListener('submit',async e=>{
   const form=e.target;
