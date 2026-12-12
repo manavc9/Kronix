@@ -35,3 +35,18 @@ Reuse the original seed, physical capacity, manual sheet and ordinary planner ba
 - Manual recovery removes the held repair. Keep the remaining bookings on their original days and bays when feasible. Removing a single booking from this feasible sheet cannot add a conflict. Keep the one-day bay turnaround and bay 4 reserve.
 - Planner recovery uses the existing materials-hold GET and its ordinary greedy recomputation on the same revision. Active occupancy stays fixed. Its physical limits match the manual sheet; the manual turnaround and standby bay are policy choices.
 - Score each policy against **its own** original placements. Count newly unplaced and newly scheduled visits separately. Among future visits placed in both versions, list changed start days and changed bays separately. Count all five commitments, including those with no slot, using modeled repair end plus two days. This evaluates one material disruption. It does not test recovery after materials arrive.
+
+### Matched recovery results
+
+Each row compares a recovery with that policy's own baseline. Start and bay counts use the four future repairs that still have slots.
+
+| Policy | Newly unplaced / newly placed | Changed starts | Changed bays | Modeled on time / all commitments |
+|---|---|---:|---:|---:|
+| Buffered manual | Visit 5 / none | 0 of 4 | 0 of 4 | 2/5 before, 1/5 after |
+| Current planner | Visit 5 / none | 4 of 4 | 3 of 4 | 2/5 before, 1/5 after |
+
+In the planner recovery, start days moved earlier for visits 3 (6 → 4), 4 (3 → 2), 7 (6 → 3) and 8 (2 → 0). Bays changed for visits 4 (2 → 1), 7 (1 → 2) and 8 (1 → 3). Both policies kept active visit 1 in bay 1 on [0, 2) and visit 2 in bay 2 on [0, 3). The independent validator checked readiness, occupancy, crew capacity and coverage on both baselines and both recoveries.
+
+Both policies had one on-time commitment (visit 1), zero placed late commitments and four unplaced commitments (5, 9, 13, 17) after the hold. The manual sheet kept its turnaround gaps and standby bay; removing a booking created capacity, so neither buffer needed to be consumed. Booking stability followed from the retain-bookings recovery rule. The planner used released capacity to advance undated work. Neither policy could repair visit 5 with materials still pending. Timing, labor and actual shipment were unmeasured. [Policy recorded before scoring](https://github.com/manavc9/Kronix/commit/2c4a4348b79e5c607c8288ce3291dcd42d5334d9) · [Observed replay](https://github.com/manavc9/Kronix/actions/runs/48964694269/job/150601690288)
+
+The same reproduction command above now reads the served materials-hold GET for visit 5 and verifies the ordinary workspace and plan after the replay.
