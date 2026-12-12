@@ -47,7 +47,44 @@ pub struct Command {
     pub visit_id: u64, pub expected_version: u64, pub role: String,
     pub action: String, pub value: Option<String>,
 }
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoIntake {
+    pub expected_revision: u64,
+    pub role: String,
+    pub facility: String,
+    pub car: String,
+    pub repair_days: u32,
+}
 impl Workspace {
+    pub fn intake(&mut self, request: DemoIntake) -> Result<(), String> {
+        if request.role != "csr" { return Err("Customer service demo role required".into()); }
+        if request.expected_revision != self.revision { return Err("Stale workspace; review the board before retrying".into()); }
+        if !self.facilities.iter().any(|f| f.name == request.facility) { return Err("Unknown facility".into()); }
+        let canonical = request.car.strip_prefix("DEMO ").is_some_and(|digits|
+            digits.len() == 6 && digits.bytes().all(|c| c.is_ascii_digit()));
+        if !canonical { return Err("Use DEMO followed by a space and six ASCII digits".into()); }
+        if !(1..=60).contains(&request.repair_days) { return Err("Modeled repair days must be 1–60".into()); }
+        if self.visits.iter().any(|v| v.car == request.car && v.stage != Stage::Closed) {
+            return Err("This car already has an open visit".into());
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for v in &self.visits {
+            if !ids.insert(v.id) { return Err("Duplicate visit IDs in workspace".into()); }
+        }
+        let id = ids.last().copied().unwrap_or(0).checked_add(1).ok_or("Visit IDs exhausted")?;
+        let revision = self.revision.checked_add(1).ok_or("Workspace revisions exhausted")?;
+        self.visits.push(Visit {
+            id, car: request.car, facility: request.facility, customer: "Demo customer".into(),
+            stage: Stage::Intake, approval: Gate::Unknown, materials: Gate::Unknown,
+            repair_days: request.repair_days, priority: 0, age_days: 0, committed_day: None,
+            bay: None, note: String::new(), version: 0,
+        });
+        self.revision = revision;
+        self.audit.push(Audit { revision, visit_id: id, role: request.role,
+            action: "intake".into(), at: chrono::Utc::now().to_rfc3339() });
+        Ok(())
+    }
     pub fn apply(&mut self, c: Command) -> Result<(), String> {
         let i = self.visits.iter().position(|v| v.id == c.visit_id).ok_or("Unknown visit")?;
         let mut next = self.visits[i].clone();
