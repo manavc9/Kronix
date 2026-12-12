@@ -1,0 +1,110 @@
+"""Exercise synthetic arrival using the served CSR form and the same loopback API."""
+import copy
+import json
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+def post(path, payload):
+    request = Request("http://127.0.0.1:8080" + path, json.dumps(payload).encode(),
+                      {"Content-Type": "application/json"}, method="POST")
+    with build_opener(ProxyHandler({})).open(request, timeout=5) as response:
+        return json.load(response)
+
+
+def check_intake(click, js, read_api, wait_for):
+    car = "DEMO 900001"
+    workspace = lambda: read_api("/api/workspace")
+
+    def denied(payload, reason):
+        before = workspace()
+        try:
+            post("/api/intake", payload)
+        except HTTPError as error:
+            assert error.code == 400 and reason in error.read().decode()
+        else:
+            raise AssertionError("intake unexpectedly accepted")
+        assert workspace() == before
+
+    def check_append(before, after, label, facility, days):
+        expected = copy.deepcopy(before)
+        new_id = max(v["id"] for v in before["visits"]) + 1
+        expected["revision"] += 1
+        expected["visits"].append(dict(
+            id=new_id, car=label, facility=facility, customer="Demo customer", stage="intake",
+            approval="unknown", materials="unknown", repair_days=days, priority=0, age_days=0,
+            committed_day=None, bay=None, note="", version=0))
+        event = after["audit"][-1]
+        assert event == dict(revision=expected["revision"], visit_id=new_id, role="csr",
+                             action="intake", at=event["at"]) and event["at"]
+        expected["audit"].append(event)
+        assert after == expected
+        return new_id
+
+    def arrival(facility, days):
+        before = workspace()
+        click("#work details summary")
+        js(f"document.querySelector('#demo-arrival [name=car]').value={json.dumps(car)};"
+           f"document.querySelector('#demo-arrival [name=repair_days]').value={days}")
+        click("#demo-arrival button")
+        wait_for(lambda: js("return document.querySelector('#detail h2').innerText") == car,
+                 "arrival detail on " + facility + " board")
+        after = workspace()
+        new_id = check_append(before, after, car, facility, days)
+        assert js(f"""return document.querySelector('#work button[data-id="{new_id}"]').innerText""") == car
+        plan = read_api("/api/plan?facility=" + facility)["baseline"]
+        assert not any(r["visit_id"] == new_id for r in plan["rows"])
+        reason = next(e["reason"] for e in plan["exceptions"] if e["visit_id"] == new_id)
+        assert "Materials unconfirmed" in reason and "Customer approval unconfirmed" in reason
+        return new_id
+
+    before = workspace()
+    assert not any(v["car"] == car for v in before["visits"])
+    assert not js("return !!document.querySelector('#demo-arrival')")
+    request = dict(expected_revision=before["revision"], role="csr", facility="Harwick", car=car, repair_days=3)
+    denied(dict(request, role="shop"), "Customer service")
+    denied(dict(request, facility="Missing"), "Unknown facility")
+    denied(dict(request, car="demo 900001"), "six ASCII digits")
+    denied(dict(request, repair_days=0), "1–60")
+    click('[data-role="csr"]')
+    first = arrival("Harwick", 3)
+    denied(request, "Stale workspace")
+    denied(dict(request, facility="Thornfield", expected_revision=workspace()["revision"]), "open visit")
+
+    # Give the old visit a commitment and note; close through existing demo commands.
+    for role, action, value in [
+        ("scheduler", "commit", "20"), ("csr", "note", "Original synthetic visit"),
+        ("csr", "advance", ""), ("csr", "advance", ""), ("csr", "advance", ""),
+        ("csr", "approval", "confirmed"), ("csr", "advance", ""), ("shop", "advance", ""),
+        ("csr", "materials", "confirmed"), ("shop", "start", "3"), ("shop", "advance", ""),
+        ("shop", "advance", ""), ("csr", "advance", ""),
+    ]:
+        old = next(v for v in workspace()["visits"] if v["id"] == first)
+        post("/api/command", dict(expected_version=old["version"], visit_id=first, role=role,
+                                  action=action, value=value))
+    closed = workspace()
+    assert next(v for v in closed["visits"] if v["id"] == first)["stage"] == "closed"
+    wait_for(lambda: js("return document.querySelector('#status').textContent") ==
+             f"Connected · revision {closed['revision']}", "closed visit revision")
+    click("#facility option:first-child")
+    returned = arrival("Thornfield", 5)
+    assert returned > first
+    assert workspace()["visits"][:-1] == closed["visits"]
+
+    # Two valid requests from one revision cannot each create an arrival.
+    label = "DEMO 900002"
+    snapshot = workspace()
+    def race(facility):
+        try:
+            post("/api/intake", dict(request, expected_revision=snapshot["revision"], car=label, facility=facility))
+            return facility
+        except HTTPError as error:
+            assert error.code == 400 and "Stale workspace" in error.read().decode()
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winners = [f for f in pool.map(race, ("Thornfield", "Harwick")) if f]
+    assert len(winners) == 1
+    check_append(snapshot, workspace(), label, winners[0], 3)
+    print(f"Chrome CSR intake passed: {car}, first ID {first} in Harwick, return ID {returned} "
+          "in Thornfield; stale, role and duplicate denials and one concurrent winner verified.")
