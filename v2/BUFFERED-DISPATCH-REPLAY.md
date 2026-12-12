@@ -62,3 +62,18 @@ Use a fresh temporary synthetic snapshot at revision 0 with one Thornfield bay, 
 Evaluate an unchanged control, a hold on the first ten-day booking (3), and a hold on the longer downstream booking (4). Each materials hold lasts the entire horizon. The greedy result comes from the existing served hold endpoint. Conservative repair freezes every still-feasible existing slot, drops only the held booking, then tries previously deferred ready work in earliest-commitment/ID order, using the earliest contiguous free interval. It cannot move surviving bookings to combine gaps.
 
 Predefined checks: validate the shared baseline and every recovery independently for facility coverage, readiness, durations, bay/crew capacity and horizon. Require exact fixed occupancy, identical input revision and four dated visits throughout. Reconcile active, ready placed, ready deferred and blocked visits. Compare future start-day changes, bay-only changes, newly placed and newly unplaced IDs with the shared baseline. Score placed on-time, placed late and unplaced out of all four commitments under both end-plus-two and end-plus-four allowances. The unchanged control must reproduce the baseline placements. Earlier starts alone are not a score. Actual shipping, planner effort and recovery labor are unmeasured.
+
+### Observed results
+
+All cases retained visit 1 in bay 1 on [0, 2). The no-shock control placed visit 3 on [2, 12) and visit 4 on [12, 47); visit 5 could not fit. Both recoveries independently passed the validator on both shocks. With one bay, the bay-only change count was zero throughout.
+
+| Case / policy | Ready placed / ready | Ready deferred | All unplaced IDs | Changed starts among surviving bookings | Newly placed / newly unplaced IDs | On time +2 / all | On time +4 / all |
+|---|---:|---|---|---|---|---:|---:|
+| Control, both policies | 2/3 | 5 | 5 | None | None / none | 2/4 | 0/4 |
+| Hold 3, greedy | 2/2 | None | 3 | Visit 4: day 12 → 2 | 5 / 3 | 3/4 | 1/4 |
+| Hold 3, retain and fill | 1/2 | 5 | 3, 5 | None | None / 3 | 1/4 | 0/4 |
+| Hold 4, both policies | 2/2 | None | 4 | None | 5 / 4 | 3/4 | 1/4 |
+
+On hold 3, retaining the 35-day booking leaves two gaps of 10 and 13 days. Neither can take visit 5's uninterrupted 20 days. Greedy advances visit 4 by ten days, then places visit 5 on [37, 57). Under the longer allowance visit 5 misses day 60, even though it fits the repair horizon. On hold 4, the open interval after day 12 is already large enough. Both policies place visit 5 on [12, 32) without moving visit 3. Thus preserving a feasible booking costs coverage in the first shock and costs nothing measured in the second. We did not measure the operational cost of moving visit 4.
+
+Reproduce with the same `cargo test --test readiness_workflow -- --nocapture` command. The runner loads four fictional visits in a separate temporary SQLite database and captures the ordinary plan and both materials-hold GET responses. The scorer checks that the responses share the baseline, evaluates both policies offline, and the runner rereads the workspace and ordinary plan to verify no mutation. [Frozen acceptance criteria](https://github.com/manavc9/Kronix/commit/63470dbfae4a86042189ae2ee717528e57d10401) · [Replay output](https://github.com/manavc9/Kronix/actions/runs/49036150200/job/150831355530)
