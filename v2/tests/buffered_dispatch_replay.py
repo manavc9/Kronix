@@ -1,4 +1,5 @@
 """KRX-014: score a fixed manual dispatch sheet against the served next-bay baseline."""
+import copy
 import json
 import sys
 
@@ -11,14 +12,14 @@ from validate_plan import validate_plan
 MANUAL_STARTS = {5: (3, 0), 8: (1, 3), 4: (2, 4), 7: (3, 7), 3: (1, 8)}
 
 
-def manual_plan(workspace, visits):
+def manual_plan(workspace, visits, starts):
     rows, exceptions = [], []
     for v in visits:
         active = v["stage"] == "repair"
         if active:
             bay, start = v["bay"], 0
-        elif v["id"] in MANUAL_STARTS:
-            bay, start = MANUAL_STARTS[v["id"]]
+        elif v["id"] in starts:
+            bay, start = starts[v["id"]]
         else:
             assert not (v["stage"] == "ready" and v["approval"] == v["materials"] == "confirmed")
             exceptions.append({"visit_id": v["id"], "car": v["car"],
@@ -48,11 +49,11 @@ def deadlines(visits, slots, allowance):
     return result
 
 
-def replay(workspace, baseline):
+def replay(workspace, baseline, hold):
     facility = next(f for f in workspace["facilities"] if f["name"] == "Thornfield")
     assert (workspace["revision"], facility["bays"], facility["crews"]) == (0, 4, 3)
     visits = [v for v in workspace["visits"] if v["facility"] == "Thornfield" and v["stage"] != "closed"]
-    manual = manual_plan(workspace, visits)
+    manual = manual_plan(workspace, visits, MANUAL_STARTS)
     slots = []
     for name, plan in (("manual", manual), ("planner", baseline)):
         validate_plan(workspace, "Thornfield", plan)
@@ -71,6 +72,34 @@ def replay(workspace, baseline):
     for label, plan in (("manual", hand), ("planner", planner)):
         first = min((r for r in plan.values() if not r["fixed"]), key=lambda r: (r["start"], r["bay"]))
         print(f"{label} next bay: visit {first['visit_id']} bay {first['bay']} day {first['start']}")
+
+    assert hold["scenario"] == "hypothetical_materials_hold" and hold["facility"] == "Thornfield"
+    assert hold["held_visit_id"] == 5 and hold["baseline"] == baseline
+    disrupted = copy.deepcopy(workspace)
+    changed_visits = [v for v in disrupted["visits"] if v["facility"] == "Thornfield" and v["stage"] != "closed"]
+    held = next(v for v in changed_visits if v["id"] == 5)
+    assert held["materials"] == "confirmed"
+    held["materials"] = "pending"
+    retained = {i: slot for i, slot in MANUAL_STARTS.items() if i != 5}
+    recovered_manual = manual_plan(disrupted, changed_visits, retained)
+    for name, old, recovered in (("manual", hand, recovered_manual),
+                                  ("planner", planner, hold["hypothetical"])):
+        validate_plan(disrupted, "Thornfield", recovered)
+        new = {r["visit_id"]: r for r in recovered["rows"]}
+        actual = sorted((i, r["bay"], r["start"], r["end"]) for i, r in new.items() if r["fixed"])
+        assert actual == [(1, 1, 0, 2), (2, 2, 0, 3)]
+        assert old.keys() - new.keys() == {5} and not new.keys() - old.keys()
+        assert any(e["visit_id"] == 5 and "materials" in e["reason"].lower()
+                   for e in recovered["exceptions"])
+        surviving = sorted(i for i in old.keys() & new.keys() if not old[i]["fixed"])
+        assert surviving == [3, 4, 7, 8]
+        print(f"hold recovery {name}: fixed {actual}; newly unplaced [5]; newly placed []")
+        for field in ("start", "bay"):
+            shifts = [(i, old[i][field], new[i][field]) for i in surviving if old[i][field] != new[i][field]]
+            print(f"hold recovery {name}: {field} changes {shifts}")
+        score = deadlines(changed_visits, new, 2)
+        assert score == {"met": [1], "late": [], "unplaced": [5, 9, 13, 17]}
+        print(f"hold recovery {name}: +2-day outcomes {score}")
 
 
 if __name__ == "__main__":
