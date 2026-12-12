@@ -324,7 +324,7 @@ def exercise(driver_url, profile):
 
         def queue_row(visit_id):
             return js(f"""const row=document.querySelector('#csr-queue button[data-id="{visit_id}"]').closest('tr');
-                          return [row.closest('tbody').querySelector('th').innerText,
+                          return [row.closest('tbody').querySelector('th').textContent,
                                   ...Array.from(row.cells, c=>c.innerText)];""")
 
         board_visits = {v["id"]: v for v in before["visits"] if v["facility"] == "Harwick" and v["stage"] != "closed"}
@@ -341,7 +341,8 @@ def exercise(driver_url, profile):
             (32, "Post-repair", "Quality stage recorded; await shop progression"),
         ):
             v = board_visits[visit_id]
-            assert queue_row(visit_id) == [group, v["car"], v["stage"].replace("_", " "), cue, f"{v['age_days']}d"]
+            actual = queue_row(visit_id)
+            assert actual == [group, v["car"], v["stage"].replace("_", " "), cue, f"{v['age_days']}d"], actual
         assert js("return document.querySelector('#materials').value") == "pending"
         click('#materials option:last-child')
         assert js("return document.querySelector('#materials').value") == "confirmed"
