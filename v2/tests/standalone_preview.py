@@ -61,10 +61,33 @@ def check():
             assert saved["revision"] == snapshot["revision"] + 1
             saved_plan = get_json(plan)
         assert not list(cwd.iterdir())
+        backup = root / "backup.db"
+        copy2(db, backup)
         with launch(binary, cwd, db):
             assert get_json("/api/workspace") == saved
             assert get_json(plan) == saved_plan
+            released = next(v for v in saved["visits"] if v["id"] == visit["id"])
+            advanced = get_json("/api/command", dict(role="csr", visit_id=visit["id"],
+                                expected_version=released["version"], action="materials", value="pending"))
+            assert advanced["revision"] == saved["revision"] + 1
+            assert advanced["audit"][:-1] == saved["audit"]
+            assert advanced["audit"][-1]["visit_id"] == visit["id"]
+            advanced_plan = get_json(plan)
+            saved_ids = {row["visit_id"] for row in saved_plan["baseline"]["rows"]}
+            advanced_ids = {row["visit_id"] for row in advanced_plan["baseline"]["rows"]}
+            assert visit["id"] in saved_ids and visit["id"] not in advanced_ids
+
+        restored = root / "restored.db"
+        copy2(backup, restored)
+        with launch(binary, cwd, restored):
+            assert get_json("/api/workspace") == saved  # Includes the full audit.
+            assert get_json(plan) == saved_plan
+        with launch(binary, cwd, db):
+            assert get_json("/api/workspace") == advanced
+            assert get_json(plan) == advanced_plan
         assert not list(cwd.iterdir())
+        print(f"Stopped backup passed: restored revision {saved['revision']}, "
+              f"independent original revision {advanced['revision']}; full workspaces and plans matched.")
         print("Standalone preview passed: IPv4 loopback listener, embedded HTML, scheduler GET, "
               f"persistent workspace revision {saved['revision']} and plan after restart.")
 
