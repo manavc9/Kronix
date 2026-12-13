@@ -263,6 +263,20 @@ fn check_post_repair_lifecycle() {
         let exceptions: Vec<_> = projection["baseline"]["exceptions"].as_array().unwrap().iter()
             .filter(|e| e["visit_id"] == id).map(|e| e["reason"].as_str().unwrap()).collect();
         assert_eq!(exceptions, reason.into_iter().collect::<Vec<_>>());
+        if stage == "quality" {
+            // A repeated Repair completion must not consume the separate Quality advance.
+            assert!(request("/api/command", Some(&command), "400").contains("Stale visit"));
+            let force = format!("{plan}&force={id}");
+            assert!(request(&force, None, "400").contains("not confirmed ready"));
+            for (action, value) in [("start", "1"), ("found_work", "3"), ("fail_quality", "")] {
+                let attempt = json!({"visit_id": id, "expected_version": version + 1,
+                                     "role": "shop", "action": action, "value": value});
+                assert!(request("/api/command", Some(&attempt), "400").contains("Action not allowed"));
+            }
+            assert_eq!(get(workspace), state);
+            assert_eq!(get(plan), projection);
+            println!("Quality hold: stale completion, forced placement, repair start, found work and unsupported failure action rejected; snapshot, audit and plan preserved.");
+        }
     }
 
     let repeat = json!({"visit_id": id, "expected_version": state["visits"][index]["version"],
