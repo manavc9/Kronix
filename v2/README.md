@@ -22,6 +22,26 @@ KRONIX_DB="$HOME/kronix-preview/state/demo.db" "$HOME/kronix-preview/kronix-v2"
 
 The state directory must already exist and be writable. A fresh database starts with fictional visits. Open `http://127.0.0.1:8080/` locally while the process is running. Stop it with Ctrl-C and run the same command to reopen the saved workspace. Without `KRONIX_DB`, the preview uses `kronix-demo.db` in its working directory. Port 8080 must be available. The standalone smoke test exercises the Linux CI build on its build host.
 
+### Back up and restore a stopped Linux demo
+
+1. Finish the current command, press Ctrl-C in the preview terminal and wait for the process to exit. Use the exact database path from that run.
+2. Copy the closed database to a fresh private directory. For the layout above, run:
+
+   ```sh
+   backup_dir=$(mktemp -d "$HOME/kronix-preview/backup.XXXXXX")
+   cp "$HOME/kronix-preview/state/demo.db" "$backup_dir/saved.db"
+   ```
+
+3. To inspect the saved point, stop any running preview. Make a separate writable copy and start the executable against it. Keep the backup directory path for later use.
+
+   ```sh
+   restore_dir=$(mktemp -d "$HOME/kronix-preview/restored.XXXXXX")
+   cp "$backup_dir/saved.db" "$restore_dir/demo.db" &&
+     KRONIX_DB="$restore_dir/demo.db" "$HOME/kronix-preview/kronix-v2"
+   ```
+
+The restored workspace includes the visits and audit at the saved revision. The scheduler computes its plan from that workspace. To resume the original, stop the restored preview and relaunch with the original database path. This procedure covers one stopped Linux demo process. Live database copies, multi-process recovery, high availability, Windows, and production recovery guarantees are outside its verified scope.
+
 ## Follow one fictional arrival through closure
 
 From `v2/`, start the demo with `KRONIX_DB=kronix-journey.db cargo run`. Use a new database filename on the first run and the same filename when restarting.
