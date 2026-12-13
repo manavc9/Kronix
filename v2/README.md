@@ -11,6 +11,17 @@ Open http://127.0.0.1:8080 in two tabs, switch workstations, change a gate and o
 
 For first and returning synthetic visits, open **Customer service → Record a demo arrival**. See the [local intake contract](INTAKE-CONTRACT.md) for inputs, defaults and retry behavior.
 
+## Run the built preview outside the checkout on Linux
+
+After `cargo build` in `v2/`, copy `target/debug/kronix-v2` to a private directory on the same Linux machine. The executable embeds the UI and links bundled SQLite. It can run from an empty working directory without Cargo, the source tree or separate web assets. For example, with the executable copied to `~/kronix-preview/kronix-v2`:
+
+```sh
+mkdir -p "$HOME/kronix-preview/state"
+KRONIX_DB="$HOME/kronix-preview/state/demo.db" "$HOME/kronix-preview/kronix-v2"
+```
+
+The state directory must already exist and be writable. A fresh database starts with fictional visits. Open `http://127.0.0.1:8080/` locally while the process is running. Stop it with Ctrl-C and run the same command to reopen the saved workspace. Without `KRONIX_DB`, the preview uses `kronix-demo.db` in its working directory. Port 8080 must be available. The standalone smoke test exercises the Linux CI build on its build host.
+
 ## Follow one fictional arrival through closure
 
 From `v2/`, start the demo with `KRONIX_DB=kronix-journey.db cargo run`. Use a new database filename on the first run and the same filename when restarting.
