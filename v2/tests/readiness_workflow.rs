@@ -113,6 +113,10 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status().expect("python3 required for buffered dispatch replay");
     assert!(replay.success(), "buffered dispatch replay failed");
+    let multi_bay = Command::new("python3").args(["-B", "tests/fragmented_replay.py"])
+        .arg(&replay_input).arg("--multi-bay").current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status().expect("python3 required for multi-bay replay");
+    assert!(multi_bay.success(), "multi-bay recovery replay failed");
     assert_eq!(get(plan), blocked);
     assert_eq!(get(workspace), initial);
     assert!(contains_visit(&blocked["baseline"]["exceptions"], id));
