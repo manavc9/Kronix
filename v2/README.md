@@ -11,11 +11,17 @@ Open http://127.0.0.1:8080 in two tabs, switch workstations, change a gate and o
 
 For first and returning synthetic visits, open **Customer service → Record a demo arrival**. See the [local intake contract](INTAKE-CONTRACT.md) for inputs, defaults and retry behavior.
 
-## Walkthrough
-1. Customer service: select DEMO 120006, confirm materials.
-2. Scheduler: compare baseline and prioritize that ready car; inspect changed dates and exceptions.
-3. Shop: start a ready car in bay 3 (subject to crew capacity); report revised remaining work; rerun plan.
-4. Inspect shared audit and restart to check persistence.
+## Follow one fictional arrival through closure
+
+From `v2/`, start the demo with `KRONIX_DB=kronix-journey.db cargo run`. Use a new database filename on the first run and the same filename when restarting.
+
+1. In Harwick, use Customer service to record arrival of **DEMO 900001** with a three-day repair estimate. Note its visit ID. In Scheduling, inspect provisional demand and compare the plan. The visit has an estimate and no repair slot.
+2. For that same visit, use **Advance workflow** through Inspection and Estimate to Awaiting Approval. Save confirmed approval, then advance to Cleaning. In Shop, use **Complete current stage** to reach Ready. Check Scheduling again while materials remain unconfirmed.
+3. In Customer service, save confirmed materials. Compare the Harwick plan in Scheduling. The visit leaves provisional demand and can receive a modeled repair placement.
+4. In Shop, select the visit and start repair in available bay 3 on the fresh fixture. Compare the plan to see fixed occupancy. **Complete current stage** releases the bay and records Quality. Complete the stage again for Disposition, then use Customer service to advance to Closed.
+5. Optionally record the same fictional label in Thornfield. Inspect the distinct new ID and the closed Harwick visit in previous-visit history. Restart the server with the same database and compare the workspace history and Harwick plan.
+
+The role selector represents local demo roles. Closure records a workflow stage. Physical departure requires separate evidence.
 
 ## Post-repair walkthrough
 
