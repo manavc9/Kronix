@@ -194,6 +194,7 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     check_post_repair_lifecycle();
     drop(_restored);
     replay_estimate_boundary(initial.clone(), &dir.0);
+    replay_scale_ladder(&initial, &dir.0);
     replay_fragmented_horizon(initial, &dir.0);
 }
 
@@ -371,5 +372,38 @@ fn replay_estimate_boundary(mut seed: Value, dir: &Path) {
         let status = Command::new("python3").args(["-B", "tests/estimate_boundary.py"])
             .arg(estimate.to_string()).current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
         assert!(status.success(), "estimate boundary failed for {estimate} days");
+    }
+}
+
+fn replay_scale_ladder(seed: &Value, dir: &Path) {
+    for size in [50_u32, 200, 500] {
+        let mut fixture = seed.clone();
+        fixture["facilities"].as_array_mut().unwrap().truncate(1);
+        fixture["facilities"][0]["bays"] = json!(size / 10 + 2);
+        fixture["facilities"][0]["crews"] = json!(size / 10);
+        let mut visits = Vec::new();
+        for index in 0..size {
+            // Demo templates 1, 3 and 6 are active, confirmed and materials-pending.
+            let template = match index % 10 {
+                0 => 0,
+                1..=5 => 2,
+                _ => 5,
+            };
+            let mut visit = seed["visits"][template].clone();
+            visit["id"] = json!(index + 1);
+            visit["car"] = json!(format!("DEMO {}", 800001 + index));
+            visit["committed_day"] = json!(7);
+            visit["repair_days"] = json!(12 + index % 4);
+            if template == 0 {
+                visit["bay"] = json!(index / 10 + 1);
+            }
+            visits.push(visit);
+        }
+        fixture["visits"] = json!(visits);
+        let db = dir.join(format!("scale-{size}.db"));
+        let _server = start_fixture(&db, &fixture);
+        let status = Command::new("python3").args(["-B", "tests/scale_replay.py"])
+            .arg(size.to_string()).current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
+        assert!(status.success(), "scale replay failed for {size} visits");
     }
 }
