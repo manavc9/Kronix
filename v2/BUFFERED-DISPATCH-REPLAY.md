@@ -77,3 +77,17 @@ All cases retained visit 1 in bay 1 on [0, 2). The no-shock control placed visit
 On hold 3, retaining the 35-day booking leaves two gaps of 10 and 13 days. Neither can take visit 5's uninterrupted 20 days. Greedy advances visit 4 by ten days, then places visit 5 on [37, 57). Under the longer allowance visit 5 misses day 60, even though it fits the repair horizon. On hold 4, the open interval after day 12 is already large enough. Both policies place visit 5 on [12, 32) without moving visit 3. Thus preserving a feasible booking costs coverage in the first shock and costs nothing measured in the second. We did not measure the operational cost of moving visit 4.
 
 Reproduce with the same `cargo test --test readiness_workflow -- --nocapture` command. The runner loads four fictional visits in a separate temporary SQLite database and captures the ordinary plan and both materials-hold GET responses. The scorer checks that the responses share the baseline, evaluates both policies offline, and the runner rereads the workspace and ordinary plan to verify no mutation. [Frozen acceptance criteria](https://github.com/manavc9/Kronix/commit/63470dbfae4a86042189ae2ee717528e57d10401) · [Replay output](https://github.com/manavc9/Kronix/actions/runs/49036150200/job/150831355530)
+
+## KRX-029 · At most one surviving booking may move
+
+This offline comparison uses the same four commitments, ordinary baseline and two served hold previews as KRX-021. Start each candidate from the original surviving bookings. Try only the changed bay/day placement suggested by the served greedy plan for one surviving future visit at a time, retain every other surviving booking and all active occupancy, then fill gaps with the existing due-date/ID rule. Reject overlaps and independently validate each feasible candidate.
+
+Keep retain-and-fill on ties. A candidate must improve at least one of coverage, on-time count at +2 days, or on-time count at +4 days, with no decline in the other measures. Among qualifying alternatives, compare those three counts in that order, with the lowest moved visit ID breaking ties. This rule is solely for the replay. All four commitments remain in each deadline denominator, including held or unplaced work.
+
+| Input | Bounded result relative to original baseline | Placed including fixed | On time +2 | On time +4 |
+|---|---|---:|---:|---:|
+| Unchanged | No movement; visit 5 remains deferred | 3/4 | 2/4 | 0/4 |
+| Hold 3 | Move visit 4 from day 12 to 2; place visit 5 on [37,57); visit 3 becomes unplaced | 3/4 | 3/4 | 1/4 |
+| Hold 4 | Keep visit 3 at day 2; place visit 5 on [12,32); visit 4 becomes unplaced | 3/4 | 3/4 | 1/4 |
+
+On hold 3, retain-and-fill alone places 2/4 and meets 1/4 (+2) or 0/4 (+4). One move matches full greedy. On hold 4 and the control all policies agree. Every case keeps visit 1 fixed in bay 1 on [0,2); bay-only changes are zero. This one-bay fixture establishes when one change suffices. It cannot establish how often the cap prevents multiple moves, the cost of moving a booking, or actual shipments. Rerun from `v2/` with `cargo test --test readiness_workflow -- --nocapture`.
