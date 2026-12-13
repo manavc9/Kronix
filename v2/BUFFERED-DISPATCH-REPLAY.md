@@ -91,3 +91,17 @@ Keep retain-and-fill on ties. A candidate must improve at least one of coverage,
 | Hold 4 | Keep visit 3 at day 2; place visit 5 on [12,32); visit 4 becomes unplaced | 3/4 | 3/4 | 1/4 |
 
 On hold 3, retain-and-fill alone places 2/4 and meets 1/4 (+2) or 0/4 (+4). One move matches full greedy. On hold 4 and the control all policies agree. Every case keeps visit 1 fixed in bay 1 on [0,2); bay-only changes are zero. This one-bay fixture establishes when one change suffices. It cannot establish how often the cap prevents multiple moves, the cost of moving a booking, or actual shipments. Rerun from `v2/` with `cargo test --test readiness_workflow -- --nocapture`.
+
+## KRX-030 · Several surviving bookings move in Thornfield
+
+The multi-bay replay reuses the ordinary revision-0 Thornfield plan and the served hypothetical materials hold on visit 5. It applies the KRX-029 rule to this same captured input, using all four bays and three modeled crews. Each attempted placement checks both bay availability and daily crew headcount. The independent validator checks the three resulting plans. Visit 5 remains blocked throughout the horizon.
+
+| Policy after hold | Changed starts | Bay-only moves | Ready placed / ready | On time +2 / all dated | On time +4 / all dated |
+|---|---|---:|---:|---:|---:|
+| Retain and fill | None | 0 | 4/4 | 1/5 | 0/5 |
+| At most one surviving move | None | 0 | 4/4 | 1/5 | 0/5 |
+| Served full greedy | 3, 4, 7, 8 | 0 | 4/4 | 1/5 | 0/5 |
+
+Of 18 visits, two active repairs keep their exact original slots, four confirmed-ready visits receive placements, none of the ready work is deferred, and twelve visits are blocked including the newly held visit. No new placement replaces visit 5. The five dated visits include four unplaced (5, 9, 13, 17). Visit 1 meets its date at +2 and misses it at +4. Three of the four changed starts also switch bay; they count once under changed starts.
+
+In this fixture the extra moves bring work forward without increasing repair coverage or modeled on-time attainment. KRX-029's fragmented fixture shows the opposite tradeoff when a move makes another repair fit. Neither replay measures disruption cost, actual shipment or planner effort. Reproduce both via `cargo test --test readiness_workflow -- --nocapture` from `v2/`.
