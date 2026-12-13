@@ -386,6 +386,7 @@ def exercise(driver_url, profile):
         js("""const send = window.fetch.bind(window);
               window.fetch = (url, opts) => {
                 if (url !== '/api/command') return send(url, opts);
+                window.fetch = send; // Delay only the one selected stale command.
                 return new Promise((resolve, reject) => {
                   window.deliverCommand = () => send(url, opts).then(resolve, reject);
                 });
