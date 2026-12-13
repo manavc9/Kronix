@@ -184,10 +184,12 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert!(browser.success(), "scheduler UI check failed");
     check_seeded_intake();
     let before_restart = get(workspace);
+    let harwick_plan = get("/api/plan?facility=Harwick");
     let ready_plan = get("/api/plan?facility=Thornfield&force=16");
     drop(restarted);
     let _restored = Server::start(&db);
     assert_eq!(get(workspace), before_restart);
+    assert_eq!(get("/api/plan?facility=Harwick"), harwick_plan);
     assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
     drop(_restored);
