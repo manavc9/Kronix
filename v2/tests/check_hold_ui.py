@@ -319,7 +319,32 @@ def exercise(driver_url, profile):
         wait_for(lambda: js("return document.querySelector('#facility').options.length === 3"),
                  "scheduler facility list")
         select_visit()
+        def provisional(snapshot):
+            stage_set = {"intake", "inspection", "estimate", "awaiting_approval", "cleaning", "ready"}
+            candidates = [v for v in snapshot["visits"] if v["facility"] == "Harwick" and v["stage"] in stage_set
+                          and (v["stage"] != "ready" or v["approval"] != "confirmed" or v["materials"] != "confirmed")]
+            click("#provisional-demand summary")
+            assert js("return document.querySelector('#provisional-demand').open")
+            assert f"Harwick · workspace revision {snapshot['revision']}." in js(
+                "return document.querySelector('#provisional-demand p').innerText")
+            assert not js("return !!document.querySelector('#provisional-demand button, #provisional-demand [data-action]')")
+            rows = js("""return Array.from(document.querySelectorAll('#provisional-demand tbody tr'),
+                         tr => Array.from(tr.cells, c=>c.textContent))""")
+            assert [r[:3] for r in rows] == [[v["car"], v["stage"].replace("_", " "), str(v["repair_days"])]
+                                             for v in candidates]
+            return {row[0]: row[3] for row in rows}
+
         before = workspace()
+        js("""window.provisionalWrites=[];
+              const original=window.fetch.bind(window);
+              window.fetch=(url,opts)=>{
+                  if((opts?.method || 'GET')!=='GET')window.provisionalWrites.push(String(url));
+                  return original(url,opts);
+              };""")
+        assert provisional(before)["DEMO 120024"] == "Materials pending"
+        plan_before_confirmation = read_api("/api/plan?facility=Harwick")["baseline"]
+        assert 24 not in placements(plan_before_confirmation)
+        assert workspace() == before
         assert target(before)["facility"] == "Harwick" and target(before)["materials"] == "pending"
         assert not js("return !!document.querySelector('#preview-hold')")
         assert not js("return !!document.querySelector('#force option[value=\"24\"]')")
@@ -423,6 +448,20 @@ def exercise(driver_url, profile):
         target(expected)["version"] += 1
         expected["audit"].append(committed["audit"][-1])
         assert committed == expected
+        assert "DEMO 120024" not in provisional(committed)
+        plan_after_confirmation = read_api("/api/plan?facility=Harwick")["baseline"]
+        def protected_rows(plan):
+            return [r for r in plan["rows"] if r["fixed"] or r["visit_id"] == 23]
+        assert [r for r in plan_before_confirmation["rows"] if r["visit_id"] == 23 and not r["fixed"]]
+        dated_ready = next(v for v in before["visits"] if v["id"] == 23)
+        assert dated_ready["committed_day"] is not None
+        assert protected_rows(plan_before_confirmation) == protected_rows(plan_after_confirmation)
+        released = placements(plan_after_confirmation)[24]
+        assert released["end"] - released["start"] == target(before)["repair_days"]
+        assert js("return window.provisionalWrites") == []
+        assert workspace() == committed
+        print(f"Chrome provisional demand: Harwick visit 24, {target(before)['repair_days']} estimated days, "
+              f"left provisional after materials confirmation and received {released}; fixed and dated ready rows matched.")
         new_brief, new_rows = run_decision(committed)
         assert original_brief != new_brief and 24 in new_rows
         assert js("return performance.timeOrigin") == original_page
