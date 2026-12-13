@@ -73,17 +73,81 @@ def check_intake(click, js, read_api, wait_for):
     denied(request, "Stale workspace")
     denied(dict(request, facility="Thornfield", expected_revision=workspace()["revision"]), "open visit")
 
-    # Give the old visit a commitment and note; close through existing demo commands.
-    for role, action, value in [
-        ("scheduler", "commit", "20"), ("csr", "note", "Original synthetic visit"),
-        ("csr", "advance", ""), ("csr", "advance", ""), ("csr", "advance", ""),
-        ("csr", "approval", "confirmed"), ("csr", "advance", ""), ("shop", "advance", ""),
-        ("csr", "materials", "confirmed"), ("shop", "start", "3"), ("shop", "advance", ""),
-        ("shop", "advance", ""), ("csr", "advance", ""),
-    ]:
-        old = next(v for v in workspace()["visits"] if v["id"] == first)
-        post("/api/command", dict(expected_version=old["version"], visit_id=first, role=role,
-                                  action=action, value=value))
+    plan_route = "/api/plan?facility=Harwick"
+    def projection():
+        return read_api(plan_route)["baseline"]
+
+    def command(role, action, changes, field_value=None, rejection=None):
+        click(f'[data-role="{role}"]')
+        before = workspace()
+        original = next(v for v in before["visits"] if v["id"] == first)
+        assert js("return document.querySelector('#visit-version').textContent").startswith(
+            f"Visit {first} · Version {original['version']} ·")
+        if field_value is not None:
+            js(f"document.getElementById({json.dumps(action)}).value={json.dumps(field_value)}")
+        click(f'[data-action="{action}"]')
+        if rejection:
+            wait_for(lambda: rejection in js("return document.querySelector('#error').textContent"), rejection)
+            assert workspace() == before
+            return
+        wait_for(lambda: workspace()["revision"] == before["revision"] + 1, "accepted " + action)
+        after = workspace()
+        expected = copy.deepcopy(before)
+        visit = next(v for v in expected["visits"] if v["id"] == first)
+        visit.update(changes)
+        visit["version"] += 1
+        expected["revision"] += 1
+        event = after["audit"][-1]
+        assert event == dict(revision=expected["revision"], visit_id=first, role=role, action=action, at=event["at"]) and event["at"]
+        expected["audit"].append(event)
+        assert after == expected
+        wait_for(lambda: js("return document.querySelector('#visit-version').textContent").startswith(
+            f"Visit {first} · Version {visit['version']} ·"), "updated visit detail")
+        if visit["stage"] in {"intake", "inspection", "estimate", "awaiting_approval", "cleaning"} or (
+                visit["stage"] == "ready" and visit["materials"] != "confirmed"):
+            assert all(r["visit_id"] != first for r in projection()["rows"])
+
+    def scheduler_view():
+        click('[data-role="scheduler"]')
+        click("#provisional-demand summary")
+        provisional = js("""return [...document.querySelectorAll('#provisional-demand tbody tr')]
+                            .map(r=>Array.from(r.cells,c=>c.textContent))""")
+        click("#run")
+        wait_for(lambda: js("return !!document.querySelector('#scenario .timeline')"), "scheduler timeline")
+        return [r for r in provisional if r[0] == car]
+
+    initial_fixed = [r for r in projection()["rows"] if r["fixed"]]
+    assert scheduler_view()[0][:3] == [car, "intake", "3"]
+    command("scheduler", "commit", {"committed_day": 20}, "20")
+    command("csr", "note", {"note": "Original synthetic visit"}, "Original synthetic visit")
+    for stage in ("inspection", "estimate", "awaiting_approval"):
+        command("csr", "advance", {"stage": stage})
+    command("csr", "advance", {}, rejection="CSR transition not permitted")
+    command("csr", "approval", {"approval": "confirmed"}, "confirmed")
+    command("csr", "advance", {"stage": "cleaning"})
+    command("shop", "advance", {"stage": "ready"})
+    assert scheduler_view()[0][3] == "Materials unknown"
+    command("shop", "start", {}, "3", rejection="Action not allowed")
+    command("csr", "materials", {"materials": "confirmed"}, "confirmed")
+    assert scheduler_view() == []
+    assert js(f"""return !!document.querySelector('#force option[value="{first}"]')""")
+    future = next(r for r in projection()["rows"] if r["visit_id"] == first)
+    assert not future["fixed"] and future["end"] - future["start"] == 3
+    assert car in js("return document.querySelector('#scenario .timeline').innerText")
+    command("shop", "start", {}, "1", rejection="Bay or crew unavailable")
+    command("shop", "start", {"stage": "repair", "bay": 3}, "3")
+    fixed = [r for r in projection()["rows"] if r["fixed"]]
+    active = next(r for r in fixed if r["visit_id"] == first)
+    assert (active["bay"], active["start"], active["end"]) == (3, 0, 3)
+    assert [r for r in fixed if r["visit_id"] != first] == initial_fixed
+    command("shop", "advance", {"stage": "quality", "bay": None})
+    assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
+    command("shop", "advance", {"stage": "disposition"})
+    command("csr", "advance", {"stage": "closed"})
+    final_plan = projection()
+    assert all(row["visit_id"] != first for row in final_plan["rows"] + final_plan["exceptions"])
+    print(f"Chrome arrival-to-closure: Harwick visit {first} advanced through each gate, "
+          "became a three-day future repair, occupied bay 3, released it and closed.")
     closed = workspace()
     assert next(v for v in closed["visits"] if v["id"] == first)["stage"] == "closed"
     wait_for(lambda: js("return document.querySelector('#status').textContent") ==
