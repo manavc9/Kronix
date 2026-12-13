@@ -74,8 +74,20 @@ async function showCommitments(){
     if(output.isConnected&&request===commitmentRequest)output.textContent='Commitment view unavailable. '+e.message;
   }
 }
+function provisionalDemand(visits){
+  const pending=visits.filter(v=>!['repair','quality','disposition','closed'].includes(v.stage)&&!ready(v));
+  const rows=pending.map(v=>'<tr><th scope="row">'+esc(v.car)+'</th><td>'+esc(stage(v))+'</td><td>'+
+    esc(v.repair_days)+'</td><td>'+esc(repairReadiness(v))+'</td></tr>').join('');
+  return '<details id="provisional-demand"><summary>Provisional repair demand ('+pending.length+')</summary>'+
+    '<p>'+esc(facility)+' · workspace revision '+esc(w.revision)+
+    '. These are rough repair-duration estimates per visit. No bay or crew is reserved.</p>'+
+    (rows?'<div class="scroll"><table><thead><tr><th>Car</th><th>Stage</th><th>Estimated repair days</th>'+
+      '<th>Readiness blocker</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No provisional visits.</p>')+
+    '</details>';
+}
 function renderWork(){const vs=cars();if(role==='integrations'){$('work').innerHTML='<h2>Connector registry · planned capabilities</h2><p class="notice">No external accounts connected. These entries are design targets, not live integrations.</p><table><thead><tr><th>Provider</th><th>Integration route</th><th>Status</th></tr></thead><tbody>'+[['Gmail','Gmail API'],['Outlook / Teams / Excel','Microsoft Graph'],['Railinc / Umler','Authorized Railinc services'],['RailRX / Wabtec','Vendor-approved API or file exchange'],['AI agents','Scoped command gateway']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>Not configured</td></tr>').join('')+'</tbody></table>';return}
 let top=role==='scheduler'?'<h2>Dispatch laboratory</h2><p class="muted">Confirmed-ready work only. Existing occupancy fixed. Projected ship-ready = repair completion + assumed two days.</p><div class="actions"><select id="force" aria-label="First future repair"><option value="">Baseline priority</option>'+vs.filter(ready).map(v=>'<option value="'+v.id+'">'+esc(v.car)+' first</option>').join('')+'</select><button class="primary" id="run">Compare scenario</button></div><div id="scenario"></div><h3>Hypothetical crew reduction</h3><p id="crew-help">One fewer crew each day for the 60-day repair horizon. Active repairs keep their bays and dates.</p><button type="button" id="preview-crew" aria-describedby="crew-help" aria-controls="crew-result">Preview one fewer crew</button><div id="crew-result" role="status"></div>':role==='shop'?'<h2>Actual bay occupancy</h2><div class="actions">'+Array.from({length:w.facilities.find(f=>f.name===facility).bays},(_,i)=>{const v=vs.find(v=>v.bay===i+1&&v.stage==='repair');return '<div class="metric">Bay '+(i+1)+'<br><b style="font-size:15px">'+esc(v?.car||'Open')+'</b></div>'}).join('')+'</div>':role==='csr'?'<h2>Visit follow-up</h2>':'<h2>Cross-functional visit register</h2>';
+if(role==='scheduler')top+=provisionalDemand(vs);
 if(role==='control')top='<h2>Facility commitments</h2><p>Baseline ship-ready estimates use repair end plus two days. Actual departure is unverified.</p>'+
   '<button id="refresh-commitments" type="button">Refresh commitment view</button><div id="commitment-result" role="status"></div>';
 if(role==='csr')top+='<details><summary>Record a demo arrival</summary>'+
