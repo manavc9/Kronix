@@ -1,4 +1,4 @@
-"""Evaluate placement-preserving repair against real greedy responses on one bay/crew."""
+"""Evaluate placement-preserving repair against real greedy responses on one- and multi-bay fixtures."""
 import copy
 import json
 import sys
@@ -11,27 +11,36 @@ def ready(v):
     return v["stage"] == "ready" and v["approval"] == v["materials"] == "confirmed"
 
 
+def fits(rows, bay, start, end, crews):
+    for day in range(start, end):
+        busy = [r for r in rows if r["start"] <= day < r["end"]]
+        if len(busy) >= crews or any(r["bay"] == bay for r in busy):
+            return False
+    return True
+
+
 def preserve(workspace, baseline):
+    facility, = workspace["facilities"]
     visits = {v["id"]: v for v in workspace["visits"]}
     rows = [r.copy() for r in baseline["rows"] if r["fixed"] or ready(visits[r["visit_id"]])]
     placed = {r["visit_id"] for r in rows}
-    occupied = {day for r in rows for day in range(r["start"], r["end"])}
     exceptions = []
-    for v in sorted(visits.values(), key=lambda v: (v["committed_day"], v["id"])):
+    for v in sorted(visits.values(), key=lambda v: (v["committed_day"] is None, v["committed_day"], v["id"])):
         if v["id"] in placed:
             continue
         if ready(v):
             days = v["repair_days"]
-            start = next((s for s in range(61 - days) if occupied.isdisjoint(range(s, s + days))), None)
-            if start is not None:
+            slot = next(((s, b) for s in range(61 - days) for b in range(1, facility["bays"] + 1)
+                         if fits(rows, b, s, s + days, facility["crews"])), None)
+            if slot is not None:
+                start, bay = slot
                 end = start + days
-                occupied.update(range(start, end))
-                rows.append(dict(visit_id=v["id"], car=v["car"], start=start, end=end, bay=1,
-                                 fixed=False, ship_ready=end + 2, late=end + 2 > v["committed_day"]))
+                rows.append(dict(visit_id=v["id"], car=v["car"], start=start, end=end, bay=bay,
+                                 fixed=False, ship_ready=end + 2, late=v["committed_day"] is not None and end + 2 > v["committed_day"]))
                 continue
             reason = "No contiguous interval with surviving bookings fixed"
         else:
-            reason = "Materials unconfirmed"
+            reason = f'Stage {v["stage"]}; approval {v["approval"]}; materials {v["materials"]}'
         exceptions.append(dict(visit_id=v["id"], car=v["car"], reason=reason))
     return dict(revision=workspace["revision"], rows=rows, exceptions=exceptions, coverage=len(rows))
 
@@ -57,8 +66,7 @@ def bounded_repair(workspace, baseline, greedy):
         if old["fixed"] or new is None or new == old:
             continue
         others = [r for r in survivors if r["visit_id"] != old["visit_id"]]
-        if any(r["bay"] == new["bay"] and r["start"] < new["end"] and new["start"] < r["end"]
-               for r in others):
+        if not fits(others, new["bay"], new["start"], new["end"], workspace["facilities"][0]["crews"]):
             continue
         candidate = preserve(workspace, {"rows": others + [new]})
         validate_plan(workspace, "Thornfield", candidate)
@@ -137,6 +145,43 @@ def replay(workspace, baseline, shocks):
             assert kept == greedy and kept[5]["start"] == 12
 
 
+def multi_bay(workspace, baseline, shock):
+    facility = "Thornfield"
+    scoped = {**workspace, "facilities": [f for f in workspace["facilities"] if f["name"] == facility],
+              "visits": [v.copy() for v in workspace["visits"] if v["facility"] == facility and v["stage"] != "closed"]}
+    assert scoped["revision"] == baseline["revision"] == 0
+    assert shock["facility"] == facility and shock["baseline"] == baseline and shock["held_visit_id"] == 5
+    validate_plan(scoped, facility, baseline)
+    old = {r["visit_id"]: r for r in baseline["rows"]}
+    held = next(v for v in scoped["visits"] if v["id"] == 5)
+    assert ready(held)
+    held["materials"] = "pending"
+    visits = scoped["visits"]
+    eligible = {v["id"] for v in visits if ready(v)}
+    active = {v["id"] for v in visits if v["stage"] == "repair"}
+    blocked = {v["id"] for v in visits} - active - eligible
+    assert eligible == {3, 4, 7, 8} and active == {1, 2} and len(blocked) == 12 and 5 in blocked
+    greedy = shock["hypothetical"]
+    for name, plan in (("retain", preserve(scoped, baseline)),
+                       ("bounded", bounded_repair(scoped, baseline, greedy)), ("greedy", greedy)):
+        validate_plan(scoped, facility, plan)
+        slots = {r["visit_id"]: r for r in plan["rows"]}
+        assert slots.keys() == active | eligible and old.keys() - slots.keys() == {5}
+        assert all(slots[i] == old[i] for i in active)
+        assert {e["visit_id"] for e in plan["exceptions"]} == blocked
+        starts = sorted(i for i in eligible if slots[i]["start"] != old[i]["start"])
+        bay_only = sorted(i for i in eligible if i not in starts and slots[i]["bay"] != old[i]["bay"])
+        assert starts == ([3, 4, 7, 8] if name == "greedy" else []) and not bay_only
+        print(f"Multi-bay {name}: fixed 2, placed ready 4, deferred ready 0, blocked 12 (includes hold 5); "
+              f"changed starts {starts}, bay-only {bay_only}")
+        for allowance in (2, 4):
+            result = deadlines(visits, slots, allowance)
+            assert result["unplaced"] == [5, 9, 13, 17] and sum(map(len, result.values())) == 5
+            assert result["met"] == ([1] if allowance == 2 else [])
+            print(f"  +{allowance} days, all five commitments: {result}")
+
+
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as source:
-        replay(*json.load(source))
+        run = multi_bay if sys.argv[2:] == ["--multi-bay"] else replay
+        run(*json.load(source))
