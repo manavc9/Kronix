@@ -98,6 +98,11 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     let version = car["version"].as_u64().unwrap();
     assert_eq!(car["materials"], "pending");
     let blocked = get(plan);
+    let rehearsal = Command::new("python3").args(["-B", "tests/check_reconciliation.py"])
+        .current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
+    assert!(rehearsal.success(), "fictional reconciliation rehearsal failed");
+    assert_eq!(get(workspace), initial);
+    assert_eq!(get(plan), blocked);
     let replay_input = dir.0.join("buffered-dispatch.json");
     let next_repair_hold = get("/api/scenarios/materials-hold?facility=Thornfield&visit_id=5");
     let replay_case = (&initial, &blocked["baseline"], &next_repair_hold);
