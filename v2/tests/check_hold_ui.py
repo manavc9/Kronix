@@ -555,7 +555,8 @@ def exercise(driver_url, profile):
                         if v["facility"] == "Harwick" and v["committed_day"] is not None),
                        key=lambda v: (v["committed_day"], v["id"]))
         expected_rows = []
-        totals = {"Modeled on time": 0, "Modeled late": 0, "Unplaced": 0}
+        totals = {"Modeled on time": 0, "Modeled late": 0, "No repair placement": 0, "Post-repair": 0}
+        historical = 0
         for v in dated:
             slot = slots.get(v["id"])
             if slot:
@@ -563,15 +564,27 @@ def exercise(driver_url, profile):
                 outcome = "Modeled late" if estimate > v["committed_day"] else "Modeled on time"
                 evidence_text = f"Bay {slot['bay']}"
             else:
-                estimate, outcome = "Unknown", "Unplaced"
+                estimate, outcome = "Unknown", "No repair placement"
                 evidence_text = reasons.get(v["id"], "No placement or reason recorded")
-            totals[outcome] += 1
+            if v["stage"] == "closed":
+                assert not slot
+                historical += 1
+                outcome, evidence_text = "Historical · closed", "Departure unverified"
+            else:
+                if v["stage"] in {"quality", "disposition"}:
+                    assert not slot
+                    outcome = "Post-repair"
+                totals[outcome] += 1
             expected_rows.append([f"{v['car']} · visit {v['id']}", v["stage"].replace("_", " "),
                                   str(v["committed_day"]), str(estimate), outcome, evidence_text])
-        assert all(totals.values()) and any(v["stage"] == "closed" for v in dated)
+        assert historical and totals["Modeled late"] and totals["Modeled on time"] and totals["No repair placement"]
+        assert historical + sum(totals.values()) == len(dated)
         assert js("""return Array.from(document.querySelectorAll('#commitment-result tbody tr'),
                          row=>Array.from(row.cells, cell=>cell.textContent))""") == expected_rows
-        expected_counts = f"{len(dated)} dated commitments · " + " · ".join(f"{k}: {n}" for k,n in totals.items())
+        expected_counts = (f"{len(dated)} dated commitments · Current (open visits): {sum(totals.values())}"
+                           f" · Historical (closed visits): {historical}")
+        current_status = "Current commitments by status · " + " · ".join(f"{k}: {n}" for k,n in totals.items())
+        assert js("return document.querySelector(\x27#commitment-counts\x27).nextElementSibling.textContent") == current_status
         assert js("return document.querySelector('#commitment-counts').textContent") == expected_counts
         for fault, message in (("stale", "Workspace changed"), ("failure", "Commitment view unavailable")):
             js(f"window.managerFault='{fault}'")
