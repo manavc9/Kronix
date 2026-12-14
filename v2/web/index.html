@@ -54,18 +54,28 @@ async function showCommitments(){
     const reasons=new Map(baseline.exceptions.map(e=>[e.visit_id,e.reason]));
     const visits=snapshot.visits.filter(v=>v.facility===site&&v.committed_day!=null)
       .sort((a,b)=>a.committed_day-b.committed_day||a.id-b.id);
-    const counts={'Modeled on time':0,'Modeled late':0,'Unplaced':0};
+    const counts={'Modeled on time':0,'Modeled late':0,'No repair placement':0,'Post-repair':0};
+    let historical=0;
     const rows=visits.map(v=>{
       const slot=placements.get(v.id);
       if(slot&&!Number.isInteger(slot.ship_ready))throw Error('Baseline ship-ready estimate unavailable.');
-      const outcome=slot?(slot.ship_ready<=v.committed_day?'Modeled on time':'Modeled late'):'Unplaced';
-      counts[outcome]++;
-      const evidence=slot?'Bay '+slot.bay:reasons.get(v.id)||'No placement or reason recorded';
+      let outcome;
+      if(v.stage==='closed'){
+        outcome='Historical · closed';
+        historical++;
+      }else{
+        if(v.stage==='quality'||v.stage==='disposition')outcome='Post-repair';
+        else if(slot)outcome=slot.ship_ready<=v.committed_day?'Modeled on time':'Modeled late';
+        else outcome='No repair placement';
+        counts[outcome]++;
+      }
+      const evidence=slot?'Bay '+slot.bay:reasons.get(v.id)||(v.stage==='closed'?'Departure unverified':'No placement or reason recorded');
       return '<tr><th scope="row">'+esc(v.car)+' · visit '+esc(v.id)+'</th><td>'+esc(stage(v))+'</td><td>'+
         esc(v.committed_day)+'</td><td>'+esc(slot?.ship_ready??'Unknown')+'</td><td>'+outcome+'</td><td>'+esc(evidence)+'</td></tr>';
     }).join('');
     output.innerHTML='<p>'+esc(site)+' · workspace revision '+snapshot.revision+' · day 0 '+esc(snapshot.anchor)+'</p>'+
-      '<p id="commitment-counts">'+visits.length+' dated commitments · '+
+      '<p id="commitment-counts">'+visits.length+' dated commitments · Current (open visits): '+(visits.length-historical)+
+      ' · Historical (closed visits): '+historical+'</p><p>Current commitments by status · '+
       Object.entries(counts).map(([label,n])=>label+': '+n).join(' · ')+'</p>'+
       (rows?'<div class="scroll"><table><thead><tr><th>Car and visit</th><th>Stage</th><th>Commit day</th>'+
         '<th>Estimated ship-ready day</th><th>Outcome</th><th>Baseline placement or reason</th></tr></thead><tbody>'+
