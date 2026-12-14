@@ -257,3 +257,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-039 · 2026-12-14 UTC · Explain what clears the demo inspection hold
 - Integrated presentation and browser tests from `5414fc045d9e7835bee595c5d7579458080ac593`. Shop and CSR see the next action when an initial pass, explicit resolution or a fresh linked pass is needed. A current pass indicates who can advance and does not claim physical QA or departure. Past visits show evidence without current-action guidance. No workflow, permissions, or persistence logic changed.
 - Reviewed exact source and [feature CI](https://github.com/manavc9/Kronix/actions/runs/49363579891/job/151917030237). Chrome exercised dispute, reload, denial, resolution, fresh pass and return; initial failure wording was not separately checked by browser. Integrated CI pending; main untouched.
+
+- Integrated KRX-039 head `1fa92b1` passed [CI 49363947096](https://github.com/manavc9/Kronix/actions/runs/49363947096).
+
+## KRX-040 · 2026-12-14 UTC · Reconciled synthetic preview acceptance map
+- Integrated the [current evidence section](https://github.com/manavc9/Kronix/blob/5ddd629df15f804a4d6f467e612ad56534fdaf91/v2/WORKFLOW-ACCEPTANCE.md#krx-040--current-private-linux-preview-evidence). It links the last-crew race, inspection gate, first-failure restart and operator guidance to their exact passing integrated runs. Earlier descriptions are historical; Chrome reload and HTTP server restart are distinguished.
+- Reviewed the docs-only change and [feature CI](https://github.com/manavc9/Kronix/actions/runs/49388440504/job/152005762944). Production authority, physical QA and departure, rework bay scheduling, Windows and prior pilot gates remain open. No release or app changes. Integrated CI pending; main unchanged.
