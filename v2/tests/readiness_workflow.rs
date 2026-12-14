@@ -203,6 +203,7 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     check_post_repair_lifecycle();
     drop(_restored);
     replay_estimate_boundary(initial.clone(), &dir.0);
+    check_last_crew_restart(&initial, &dir.0);
     replay_scale_ladder(&initial, &dir.0);
     replay_fragmented_horizon(initial, &dir.0);
 }
@@ -429,4 +430,40 @@ fn replay_scale_ladder(seed: &Value, dir: &Path) {
             .arg(size.to_string()).current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
         assert!(status.success(), "scale replay failed for {size} visits");
     }
+}
+
+fn check_last_crew_restart(seed: &Value, dir: &Path) {
+    let db = dir.join("last-crew.db");
+    let server = start_fixture(&db, seed);
+    let status = Command::new("python3").args(["-B", "tests/last_crew_race.py"])
+        .current_dir(env!("CARGO_MANIFEST_DIR")).status().unwrap();
+    assert!(status.success(), "served last-crew race failed");
+    let workspace = "/api/workspace";
+    let plan = "/api/plan?facility=Thornfield";
+    let saved = get(workspace);
+    let projection = get(plan);
+    let retry = || {
+        let refreshed = get(workspace);
+        assert_eq!(refreshed, saved);
+        for v in refreshed["visits"].as_array().unwrap().iter()
+            .filter(|v| matches!(v["id"].as_u64(), Some(3 | 4))) {
+            let version = v["version"].as_u64().unwrap();
+            // Replay the winner's previous version; retry the loser at its current version.
+            let (observed, error) = if v["stage"] == "repair" {
+                (version - 1, "Stale visit")
+            } else {
+                assert_eq!(v["stage"], "ready");
+                (version, "Bay or crew unavailable")
+            };
+            let command = json!({"visit_id": v["id"], "expected_version": observed,
+                                 "role": "shop", "action": "start", "value": v["id"].to_string()});
+            assert!(request("/api/command", Some(&command), "400").contains(error));
+        }
+        assert_eq!(get(workspace), saved);
+        assert_eq!(get(plan), projection);
+    };
+    retry();
+    drop(server);
+    let _restored = Server::start(&db);
+    retry();
 }
