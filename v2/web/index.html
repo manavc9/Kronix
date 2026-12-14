@@ -265,8 +265,19 @@ function inspectionHistory(v){
   const entries=v.inspections||[];
   if(!entries.length&&!['quality','disposition'].includes(v.stage))return '';
   const latest=entries.at(-1);
+  const clearance=latest?.clearance??'pending';
+  const step=v.stage==='quality'?'Shop can advance to Disposition.':'CSR can close this visit.';
+  const guidance={
+    pending:'Shop must record an initial pass before this visit can advance.',
+    failed:'Shop must record an explicit resolution of the failure. Another pass observation alone leaves the hold in place.',
+    disputed:'Shop must record an explicit resolution of the dispute. Another pass observation alone leaves the hold in place.',
+    reinspect:'Resolution recorded. The hold remains until Shop records a fresh pass linked to that resolution.',
+    clear:'Current demo pass recorded. '+step+' Physical QA and departure remain unverified.'
+  };
+  const help=['quality','disposition'].includes(v.stage)&&guidance[clearance]
+    ? '<p class="inspection-guidance">'+esc(guidance[clearance])+'</p>' : '';
   return '<section class="inspection-history"><h3>Fictional inspection · visit '+esc(v.id)+'</h3><p>Clearance: '+
-    esc(latest?.clearance??'pending')+'</p>'+entries.map(e=>'<p>Version '+esc(e.visit_version)+' · '+
+    esc(clearance)+'</p>'+help+entries.map(e=>'<p>Version '+esc(e.visit_version)+' · '+
     esc(e.result.replace('inspect_',''))+' · '+esc(e.evidence)+' · prior: '+esc(e.prior??'none')+'</p>').join('')+'</section>';
 }
 function previousVisits(current){
@@ -299,7 +310,7 @@ if(role==='shop'){controls='<div class="field"><label>Bay number</label><input i
 if(role==='shop'&&['quality','disposition'].includes(v.stage)){
   const prior=v.inspections?.at(-1)?.evidence;
   controls+='<label class="field">New fictional evidence ID<input id="inspection-evidence" maxlength="64"></label>'+
-    '<p>Each entry links to '+esc(prior??'no previous entry')+'. Resolution requires a separate fresh pass.</p>'+
+    '<p>Each entry links to '+esc(prior??'no previous entry')+'.</p>'+
     action('inspect_pass','Record pass')+action('inspect_fail','Record failure')+
     action('inspect_dispute','Record dispute')+action('inspect_resolve','Record resolution');
 }
