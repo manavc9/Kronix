@@ -251,3 +251,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-038 · 2026-12-14 UTC · First failed inspection stays held after restart
 - Integrated test source `dc1c863aabea756fc231af8fc7f7a8728e52b417` with no runtime change. Served HTTP for fictional Quality visit 14 records its first failure, restarts the local process on the same SQLite file, matches full workspace and plan, and confirms advancement remains blocked. A direct linked pass records a dispute; resolution alone leaves the hold; a fresh pass linked to resolution permits Disposition. Rejected advances do not mutate the workspace, audit, or plan; inspection actions do not change repair placements.
 - Exact [feature CI](https://github.com/manavc9/Kronix/actions/runs/49338971708/job/151828555010) passed the served suite, build and Linux smoke. Browser clicking across process restart not tested. Integrated CI pending; main unchanged.
+
+- Integrated KRX-038 head `ec30c59` passed [CI 49339415042](https://github.com/manavc9/Kronix/actions/runs/49339415042).
+
+## KRX-039 · 2026-12-14 UTC · Explain what clears the demo inspection hold
+- Integrated presentation and browser tests from `5414fc045d9e7835bee595c5d7579458080ac593`. Shop and CSR see the next action when an initial pass, explicit resolution or a fresh linked pass is needed. A current pass indicates who can advance and does not claim physical QA or departure. Past visits show evidence without current-action guidance. No workflow, permissions, or persistence logic changed.
+- Reviewed exact source and [feature CI](https://github.com/manavc9/Kronix/actions/runs/49363579891/job/151917030237). Chrome exercised dispute, reload, denial, resolution, fresh pass and return; initial failure wording was not separately checked by browser. Integrated CI pending; main untouched.
