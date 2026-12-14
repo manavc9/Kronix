@@ -201,7 +201,11 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert_eq!(get("/api/plan?facility=Harwick"), harwick_plan);
     assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
+    let inspected = get(workspace);
     drop(_restored);
+    let reopened = Server::start(&db);
+    assert_eq!(get(workspace), inspected);
+    drop(reopened);
     replay_estimate_boundary(initial.clone(), &dir.0);
     check_last_crew_restart(&initial, &dir.0);
     replay_scale_ladder(&initial, &dir.0);
@@ -232,6 +236,55 @@ fn check_post_repair_lifecycle() {
         ("shop", "disposition", "csr", Some("Post-repair disposition; outbound movement unverified")),
         ("csr", "closed", "shop", None),
     ] {
+        if stage == "disposition" || stage == "closed" {
+            let observations: &[(&str, &str, &str)] = if stage == "disposition" {
+                &[("inspect_pass", "initial", "clear")]
+            } else {
+                &[("inspect_fail", "failure", "disputed"), ("inspect_pass", "contradiction", "disputed"),
+                  ("inspect_resolve", "resolution", "reinspect"), ("inspect_pass", "recheck", "clear")]
+            };
+            for &(action, evidence, clearance) in observations {
+                let visit = &state["visits"][index];
+                let version = visit["version"].as_u64().unwrap();
+                let previous = visit["inspections"].as_array().and_then(|a| a.last());
+                if previous.is_none_or(|e| e["clearance"] != "clear") {
+                    let denied = json!({"visit_id": id, "expected_version": version, "role": role, "action": "advance"});
+                    assert!(request("/api/command", Some(&denied), "400").contains("inspection pass required"));
+                }
+                let prior = previous.map(|e| e["evidence"].clone());
+                let payload = json!({"evidence": evidence, "prior": prior});
+                let mut cmd = json!({"visit_id": id, "expected_version": version, "role": "csr",
+                                     "action": action, "value": payload.to_string()});
+                assert!(request("/api/command", Some(&cmd), "400").contains("Action not allowed"));
+                cmd["role"] = json!("shop");
+                if let Some(parent) = &prior {
+                    cmd["value"] = json!(json!({"evidence": evidence, "prior": null}).to_string());
+                    assert!(request("/api/command", Some(&cmd), "400").contains("link the latest"));
+                    cmd["value"] = json!(json!({"evidence": parent, "prior": parent}).to_string());
+                    assert!(request("/api/command", Some(&cmd), "400").contains("already recorded"));
+                    cmd["value"] = json!(payload.to_string());
+                }
+                assert_eq!(get(workspace), state);
+                let next: Value = serde_json::from_str(&request("/api/command", Some(&cmd), "200")).unwrap();
+                let revision = state["revision"].as_u64().unwrap() + 1;
+                state["revision"] = json!(revision);
+                let visit = &mut state["visits"][index];
+                visit["version"] = json!(version + 1);
+                if visit["inspections"].is_null() { visit["inspections"] = json!([]); }
+                visit["inspections"].as_array_mut().unwrap().push(json!({"evidence": evidence,
+                    "prior": prior, "clearance": clearance, "result": action, "visit_version": version + 1}));
+                let event = next["audit"].as_array().unwrap().last().unwrap();
+                assert_eq!(event["action"], action);
+                assert_eq!(event["role"], "shop");
+                assert_eq!(event["visit_id"], id);
+                assert_eq!(event["revision"], revision);
+                state["audit"].as_array_mut().unwrap().push(event.clone());
+                assert_eq!(next, state);
+                assert!(request("/api/command", Some(&cmd), "400").contains("Stale visit"));
+                assert_eq!(get(workspace), state);
+                assert_eq!(actuals(&get(plan)), other_actuals);
+            }
+        }
         let version = state["visits"][index]["version"].as_u64().unwrap();
         let mut command = json!({"visit_id": id, "expected_version": version,
                                  "role": wrong_role, "action": "advance"});
