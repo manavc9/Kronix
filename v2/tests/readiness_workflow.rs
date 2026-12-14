@@ -201,7 +201,15 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     assert_eq!(get("/api/plan?facility=Harwick"), harwick_plan);
     assert_eq!(get("/api/plan?facility=Thornfield&force=16"), ready_plan);
     check_post_repair_lifecycle();
+    // The seed persisted before any inspection has a Disposition visit with no evidence field.
     let inspected = get(workspace);
+    let legacy = inspected["visits"].as_array().unwrap().iter()
+        .find(|v| v["id"] == 15).unwrap();
+    assert_eq!(legacy["stage"], "disposition");
+    assert!(legacy.get("inspections").is_none());
+    let close = json!({"visit_id": 15, "expected_version": legacy["version"], "role": "csr", "action": "advance"});
+    assert!(request("/api/command", Some(&close), "400").contains("inspection pass required"));
+    assert_eq!(get(workspace), inspected);
     drop(_restored);
     let reopened = Server::start(&db);
     assert_eq!(get(workspace), inspected);
