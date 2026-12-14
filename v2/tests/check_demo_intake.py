@@ -146,28 +146,6 @@ def check_intake(click, js, read_api, wait_for):
         plan = projection()
         reason = next(e["reason"] for e in plan["exceptions"] if e["visit_id"] == first)
         assert plan["revision"] == before["revision"]
-        if stage == "disposition":
-            # Reproduce the old two-read interleaving with real responses held at explicit barriers.
-            click('[data-role="control"]')
-            wait_for(lambda: js("return !!document.querySelector('#commitment-result table')"), "automatic render")
-            js("""const original = window.fetch.bind(window);
-                const gate = key => new Promise(resolve => window[key] = resolve);
-                window.fetch = async (url, opts) => {
-                    if (url === '/api/workspace') await gate('releaseWorkspace');
-                    if (String(url).startsWith('/api/plan?')) await gate('releasePlan');
-                    return original(url, opts);
-                };
-                window.restoreManagerFetch = () => window.fetch = original;""")
-            click("#refresh-commitments")
-            wait_for(lambda: js("return typeof window.releaseWorkspace === 'function'"), "workspace barrier")
-            assert js("return !!document.querySelector('#commitment-result table')")
-            js("window.releaseWorkspace()")
-            wait_for(lambda: js("return typeof window.releasePlan === 'function'"), "plan barrier")
-            assert js("return document.querySelector('#commitment-result').textContent") == "Loading baseline…"
-            assert js("return document.querySelectorAll('#commitment-result tbody tr').length") == 0
-            js("window.restoreManagerFetch(); window.releasePlan()")
-            wait_for(lambda: js("return !!document.querySelector('#commitment-result table')"), "second render")
-            print("Reproduced old Manager wait/read gap: table present, then Loading baseline and zero rows.")
         click('[data-role="control"]')  # Role selection starts the commitment GET.
         header = f"Harwick · workspace revision {before['revision']} · day 0 {before['anchor']}"
         def rendered_rows():
