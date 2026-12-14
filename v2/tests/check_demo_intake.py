@@ -140,9 +140,25 @@ def check_intake(click, js, read_api, wait_for):
     active = next(r for r in fixed if r["visit_id"] == first)
     assert (active["bay"], active["start"], active["end"]) == (3, 0, 3)
     assert [r for r in fixed if r["visit_id"] != first] == initial_fixed
+    def check_post_repair_commitment(stage):
+        before = workspace()
+        plan = projection()
+        reason = next(e["reason"] for e in plan["exceptions"] if e["visit_id"] == first)
+        assert plan["revision"] == before["revision"]
+        click('[data-role="control"]')
+        click("#refresh-commitments")
+        wait_for(lambda: js("return !!document.querySelector('#commitment-result table')"), "post-repair commitments")
+        rows = js("""return [...document.querySelectorAll('#commitment-result tbody tr')]
+                     .map(row=>Array.from(row.cells,c=>c.textContent))""")
+        assert [row for row in rows if row[0] == f"{car} · visit {first}"] == [
+            [f"{car} · visit {first}", stage, "20", "Unknown", "Post-repair", reason]]
+        assert workspace() == before
+
     command("shop", "advance", {"stage": "quality", "bay": None})
+    check_post_repair_commitment("quality")
     assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
     command("shop", "advance", {"stage": "disposition"})
+    check_post_repair_commitment("disposition")
     command("csr", "advance", {"stage": "closed"})
     final_plan = projection()
     assert all(row["visit_id"] != first for row in final_plan["rows"] + final_plan["exceptions"])
