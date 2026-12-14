@@ -159,13 +159,22 @@ def check_intake(click, js, read_api, wait_for):
     check_post_repair_commitment("quality")
     assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
     command("shop", "advance", {}, rejection="Current inspection pass required")
-    pass_version = next(v for v in workspace()["visits"] if v["id"] == first)["version"] + 1
-    record = dict(evidence="DEMO-PASS-1", prior=None, result="inspect_pass",
-                  clearance="clear", visit_version=pass_version)
-    command("shop", "inspect_pass", {"inspections": [record]}, "DEMO-PASS-1")
-    assert "DEMO-PASS-1" in js("return document.querySelector('.inspection-history').innerText")
+    history = []
+    def observe(action, evidence, clearance):
+        version = next(v for v in workspace()["visits"] if v["id"] == first)["version"] + 1
+        history.append(dict(evidence=evidence, prior=history[-1]["evidence"] if history else None,
+                            result=action, clearance=clearance, visit_version=version))
+        command("shop", action, {"inspections": list(history)}, evidence)
+        assert evidence in js("return document.querySelector('.inspection-history').innerText")
+
+    observe("inspect_pass", "DEMO-PASS-1", "clear")
     command("shop", "advance", {"stage": "disposition"})
     check_post_repair_commitment("disposition")
+    observe("inspect_dispute", "DEMO-DISPUTE", "disputed")
+    command("csr", "advance", {}, rejection="Current inspection pass required")
+    observe("inspect_resolve", "DEMO-RESOLVE", "reinspect")
+    command("csr", "advance", {}, rejection="Current inspection pass required")
+    observe("inspect_pass", "DEMO-PASS-2", "clear")
     command("csr", "advance", {"stage": "closed"})
     final_plan = projection()
     assert all(row["visit_id"] != first for row in final_plan["rows"] + final_plan["exceptions"])
@@ -195,6 +204,9 @@ def check_intake(click, js, read_api, wait_for):
     assert "Recorded outbound commitment: Day 20" in js("return document.querySelector('#previous-visits').innerText")
     assert not js("return !!document.querySelector('#previous-visits button, #previous-visits input, "
                   "#previous-visits select, #previous-visits textarea, #previous-visits [data-action]')")
+    assert not next(v for v in workspace()["visits"] if v["id"] == returned).get("inspections")
+    previous = js("return document.querySelector('#previous-visits .inspection-history').innerText")
+    assert all(entry["evidence"] in previous for entry in history)
     def recorded(visit_id):
         return [f"Revision {a['revision']} · {a['role']} · {a['action']} · {a['at']}"
                 for a in reversed(history_snapshot["audit"]) if a["visit_id"] == visit_id]
