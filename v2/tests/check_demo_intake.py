@@ -171,6 +171,15 @@ def check_intake(click, js, read_api, wait_for):
     command("shop", "advance", {"stage": "disposition"})
     check_post_repair_commitment("disposition")
     observe("inspect_dispute", "DEMO-DISPUTE", "disputed")
+    disputed = workspace()
+    page = js("return performance.timeOrigin")
+    js("window.location.reload()")
+    wait_for(lambda: js("return performance.timeOrigin") != page and
+             js("return document.querySelectorAll('#facility option').length") == 3, "reload after dispute")
+    click("#facility option:nth-child(2)")
+    click(f'#work button[data-id="{first}"]')
+    assert "Clearance: disputed" in js("return document.querySelector('.inspection-history').textContent")
+    assert workspace() == disputed
     command("csr", "advance", {}, rejection="Current inspection pass required")
     observe("inspect_resolve", "DEMO-RESOLVE", "reinspect")
     command("csr", "advance", {}, rejection="Current inspection pass required")
