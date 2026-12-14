@@ -84,7 +84,8 @@ def check_intake(click, js, read_api, wait_for):
         assert js("return document.querySelector('#visit-version').textContent").startswith(
             f"Visit {first} · Version {original['version']} ·")
         if field_value is not None:
-            js(f"document.getElementById({json.dumps(action)}).value={json.dumps(field_value)}")
+            control = "inspection-evidence" if action.startswith("inspect_") else action
+            js(f"document.getElementById({json.dumps(control)}).value={json.dumps(field_value)}")
         click(f'[data-action="{action}"]')
         if rejection:
             wait_for(lambda: rejection in js("return document.querySelector('#error').textContent"), rejection)
@@ -157,6 +158,12 @@ def check_intake(click, js, read_api, wait_for):
     command("shop", "advance", {"stage": "quality", "bay": None})
     check_post_repair_commitment("quality")
     assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
+    command("shop", "advance", {}, rejection="Current inspection pass required")
+    pass_version = next(v for v in workspace()["visits"] if v["id"] == first)["version"] + 1
+    record = dict(evidence="DEMO-PASS-1", prior=None, result="inspect_pass",
+                  clearance="clear", visit_version=pass_version)
+    command("shop", "inspect_pass", {"inspections": [record]}, "DEMO-PASS-1")
+    assert "DEMO-PASS-1" in js("return document.querySelector('.inspection-history').innerText")
     command("shop", "advance", {"stage": "disposition"})
     check_post_repair_commitment("disposition")
     command("csr", "advance", {"stage": "closed"})
