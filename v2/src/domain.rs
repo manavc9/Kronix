@@ -7,14 +7,58 @@ pub enum Stage { Intake, Inspection, Estimate, AwaitingApproval, Cleaning, Ready
 #[serde(rename_all = "snake_case")]
 pub enum Gate { Unknown, Pending, Confirmed }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Inspection {
+    pub evidence: String,
+    pub prior: Option<String>,
+    pub result: String,
+    pub clearance: String,
+    pub visit_version: u64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InspectionInput { evidence: String, prior: Option<String> }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Visit {
     pub id: u64, pub car: String, pub facility: String, pub customer: String,
     pub stage: Stage, pub approval: Gate, pub materials: Gate,
     pub repair_days: u32, pub priority: u32, pub age_days: u32,
     pub committed_day: Option<u32>, pub bay: Option<u32>, pub note: String,
     pub version: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inspections: Vec<Inspection>,
 }
 impl Visit {
+    fn quality_clear(&self) -> bool {
+        self.inspections.last().is_some_and(|entry| entry.clearance == "clear")
+    }
+
+    fn record_inspection(&mut self, result: &str, value: &str) -> Result<(), String> {
+        let input: InspectionInput = serde_json::from_str(value).map_err(|_| "Invalid inspection evidence")?;
+        let id = &input.evidence;
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+            return Err("Use a fictional evidence ID of 1–64 letters, digits, dashes or underscores".into());
+        }
+        if self.inspections.iter().any(|e| e.evidence == *id) {
+            return Err("Evidence ID already recorded on this visit".into());
+        }
+        let last = self.inspections.last();
+        if input.prior.as_deref() != last.map(|e| e.evidence.as_str()) {
+            return Err("Review and link the latest inspection entry".into());
+        }
+        let gate = last.map_or("pending", |e| e.clearance.as_str());
+        let clearance = match (result, gate) {
+            ("inspect_pass", "pending" | "reinspect" | "clear") => "clear",
+            ("inspect_pass", _) | ("inspect_fail", "clear" | "disputed") | ("inspect_dispute", _) => "disputed",
+            ("inspect_fail", _) => "failed",
+            ("inspect_resolve", "failed" | "disputed") => "reinspect",
+            _ => return Err("Resolution requires a failed or disputed inspection".into()),
+        };
+        self.inspections.push(Inspection { evidence: input.evidence, prior: input.prior,
+            result: result.into(), clearance: clearance.into(), visit_version: self.version + 1 });
+        Ok(())
+    }
+
     pub fn ready(&self) -> bool {
         self.stage == Stage::Ready && self.approval == Gate::Confirmed
             && self.materials == Gate::Confirmed
@@ -78,7 +122,7 @@ impl Workspace {
             id, car: request.car, facility: request.facility, customer: "Demo customer".into(),
             stage: Stage::Intake, approval: Gate::Unknown, materials: Gate::Unknown,
             repair_days: request.repair_days, priority: 0, age_days: 0, committed_day: None,
-            bay: None, note: String::new(), version: 0,
+            bay: None, note: String::new(), version: 0, inspections: Vec::new(),
         });
         self.revision = revision;
         self.audit.push(Audit { revision, visit_id: id, role: request.role,
@@ -92,6 +136,12 @@ impl Workspace {
         let value = c.value.as_deref().unwrap_or("");
         let gate = || match value { "confirmed" => Ok(Gate::Confirmed), "pending" => Ok(Gate::Pending), "unknown" => Ok(Gate::Unknown), _ => Err("Invalid gate") };
         match (c.role.as_str(), c.action.as_str()) {
+            ("shop", action @ ("inspect_pass" | "inspect_fail" | "inspect_dispute" | "inspect_resolve"))
+                if matches!(next.stage, Stage::Quality | Stage::Disposition) => next.record_inspection(action, value)?,
+            ("shop", "advance") if next.stage == Stage::Quality && !next.quality_clear() =>
+                return Err("Current inspection pass required".into()),
+            ("csr", "advance") if next.stage == Stage::Disposition && !next.quality_clear() =>
+                return Err("Current inspection pass required".into()),
             ("csr", "approval") if !matches!(next.stage, Stage::Repair | Stage::Quality | Stage::Disposition | Stage::Closed) => next.approval = gate()?,
             ("csr", "materials") if !matches!(next.stage, Stage::Repair | Stage::Quality | Stage::Disposition | Stage::Closed) => next.materials = gate()?,
             ("csr", "advance") => next.stage = match next.stage {
@@ -155,7 +205,7 @@ pub fn demo() -> Workspace {
             visits.push(Visit { id, car: format!("DEMO {:06}", 120000 + id), facility: f.name.clone(), customer: ["Atlas", "Meridian", "Northstar"][j % 3].into(), stage, approval, materials,
                 repair_days: (j % 5 + 2) as u32, priority: (j % 4) as u32, age_days: (j * 3 + 4) as u32,
                 committed_day: if j % 4 == 0 { Some((j + 5) as u32) } else { None }, bay: if j < 2 { Some(j as u32 + 1) } else { None },
-                note: if j == 5 { "Waiting for material confirmation".into() } else { String::new() }, version: 0 });
+                note: if j == 5 { "Waiting for material confirmation".into() } else { String::new() }, version: 0, inspections: Vec::new() });
         }
     }
     Workspace { revision: 0, anchor: chrono::Utc::now().date_naive().to_string(), facilities, visits, audit: vec![] }
