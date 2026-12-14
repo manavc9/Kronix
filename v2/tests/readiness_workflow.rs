@@ -213,11 +213,74 @@ fn csr_materials_release_reaches_scheduler_and_survives_restart() {
     drop(_restored);
     let reopened = Server::start(&db);
     assert_eq!(get(workspace), inspected);
-    drop(reopened);
+    check_first_failure_restart(reopened, &db);
     replay_estimate_boundary(initial.clone(), &dir.0);
     check_last_crew_restart(&initial, &dir.0);
     replay_scale_ladder(&initial, &dir.0);
     replay_fragmented_horizon(initial, &dir.0);
+}
+
+fn check_first_failure_restart(server: Server, db: &Path) {
+    let workspace = "/api/workspace";
+    let plan = "/api/plan?facility=Thornfield";
+    let mut state = get(workspace);
+    let index = state["visits"].as_array().unwrap().iter()
+        .position(|v| v["id"] == 14).unwrap();
+    let visit = &state["visits"][index];
+    assert_eq!(visit["stage"], "quality");
+    assert!(visit["bay"].is_null() && visit.get("inspections").is_none());
+    let initial_plan = get(plan);
+    let mut running = Some(server);
+
+    for (action, evidence, prior, clearance) in [
+        ("inspect_fail", "F14", None, "failed"),
+        ("inspect_pass", "P14", Some("F14"), "disputed"),
+        ("inspect_resolve", "R14", Some("P14"), "reinspect"),
+        ("inspect_pass", "P14-new", Some("R14"), "clear"),
+    ] {
+        let version = state["visits"][index]["version"].as_u64().unwrap();
+        let cmd = json!({"visit_id": 14, "expected_version": version, "role": "shop",
+            "action": action, "value": json!({"evidence": evidence, "prior": prior}).to_string()});
+        let after: Value = serde_json::from_str(&request("/api/command", Some(&cmd), "200")).unwrap();
+        let revision = state["revision"].as_u64().unwrap() + 1;
+        state["revision"] = json!(revision);
+        let visit = &mut state["visits"][index];
+        visit["version"] = json!(version + 1);
+        if visit.get("inspections").is_none() { visit["inspections"] = json!([]); }
+        visit["inspections"].as_array_mut().unwrap().push(json!({"evidence": evidence,
+            "prior": prior, "clearance": clearance, "result": action, "visit_version": version + 1}));
+        let event = after["audit"].as_array().unwrap().last().unwrap();
+        assert_eq!((event["visit_id"].as_u64(), event["revision"].as_u64()), (Some(14), Some(revision)));
+        assert_eq!(event["role"], "shop");
+        assert_eq!(event["action"], action);
+        state["audit"].as_array_mut().unwrap().push(event.clone());
+        assert_eq!(after, state);
+
+        let projection = get(plan);
+        assert_eq!(projection["baseline"]["rows"], initial_plan["baseline"]["rows"]);
+        let advance = json!({"visit_id": 14, "expected_version": version + 1,
+                             "role": "shop", "action": "advance"});
+        let held = || {
+            assert!(request("/api/command", Some(&advance), "400").contains("inspection pass required"));
+            assert_eq!(get(workspace), state);
+            assert_eq!(get(plan), projection);
+        };
+        if clearance != "clear" { held(); }
+        if action == "inspect_fail" {
+            drop(running.take().unwrap());
+            running = Some(Server::start(db));
+            assert_eq!(get(workspace), state);
+            assert_eq!(get(plan), projection);
+            held();
+        }
+        if clearance == "clear" {
+            let advanced: Value = serde_json::from_str(&request("/api/command", Some(&advance), "200")).unwrap();
+            assert_eq!(advanced["visits"][index]["stage"], "disposition");
+            assert_eq!(advanced["visits"][index]["inspections"], state["visits"][index]["inspections"]);
+            assert_eq!(get(plan)["baseline"]["rows"], initial_plan["baseline"]["rows"]);
+        }
+    }
+    println!("First inspection failed: Quality stayed held across restart, direct pass and resolution; linked fresh pass permitted Disposition.");
 }
 
 fn check_post_repair_lifecycle() {
