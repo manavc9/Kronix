@@ -159,6 +159,10 @@ def check_intake(click, js, read_api, wait_for):
     check_post_repair_commitment("quality")
     assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
     command("shop", "advance", {}, rejection="Current inspection pass required")
+    def guidance():
+        return js("return document.querySelector('.inspection-guidance').textContent")
+
+    assert "initial pass" in guidance()
     history = []
     def observe(action, evidence, clearance):
         version = next(v for v in workspace()["visits"] if v["id"] == first)["version"] + 1
@@ -168,9 +172,12 @@ def check_intake(click, js, read_api, wait_for):
         assert evidence in js("return document.querySelector('.inspection-history').innerText")
 
     observe("inspect_pass", "DEMO-PASS-1", "clear")
+    assert "Shop can advance to Disposition" in guidance()
     command("shop", "advance", {"stage": "disposition"})
     check_post_repair_commitment("disposition")
     observe("inspect_dispute", "DEMO-DISPUTE", "disputed")
+    dispute_help = guidance()
+    assert "explicit resolution of the dispute" in dispute_help and "pass observation alone" in dispute_help
     disputed = workspace()
     page = js("return performance.timeOrigin")
     js("window.location.reload()")
@@ -179,11 +186,15 @@ def check_intake(click, js, read_api, wait_for):
     click("#facility option:nth-child(2)")
     click(f'#work button[data-id="{first}"]')
     assert "Clearance: disputed" in js("return document.querySelector('.inspection-history').textContent")
+    assert guidance() == dispute_help
     assert workspace() == disputed
     command("csr", "advance", {}, rejection="Current inspection pass required")
+    assert guidance() == dispute_help  # CSR sees why closure was refused.
     observe("inspect_resolve", "DEMO-RESOLVE", "reinspect")
     command("csr", "advance", {}, rejection="Current inspection pass required")
+    assert "fresh pass linked to that resolution" in guidance()
     observe("inspect_pass", "DEMO-PASS-2", "clear")
+    assert "CSR can close" in guidance() and "Physical QA and departure remain unverified" in guidance()
     command("csr", "advance", {"stage": "closed"})
     final_plan = projection()
     assert all(row["visit_id"] != first for row in final_plan["rows"] + final_plan["exceptions"])
@@ -216,6 +227,7 @@ def check_intake(click, js, read_api, wait_for):
     assert not next(v for v in workspace()["visits"] if v["id"] == returned).get("inspections")
     previous = js("return document.querySelector('#previous-visits .inspection-history').innerText")
     assert all(entry["evidence"] in previous for entry in history)
+    assert not js("return !!document.querySelector(\x27#previous-visits .inspection-guidance\x27)")
     def recorded(visit_id):
         return [f"Revision {a['revision']} · {a['role']} · {a['action']} · {a['at']}"
                 for a in reversed(history_snapshot["audit"]) if a["visit_id"] == visit_id]
