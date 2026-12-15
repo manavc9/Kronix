@@ -14,8 +14,17 @@ async function refresh(initial=false){if(loading)return;loading=true;try{const n
 function metric(label,val){return '<div class="metric"><span class="muted">'+esc(label)+'</span><b>'+esc(val)+'</b></div>'}
 function render(){if(!w)return;const vs=cars();$('heading').textContent=roles[role]+' · '+facility;$('nav').innerHTML=Object.entries(roles).map(([k,v])=>'<button data-role="'+k+'" class="'+(role===k?'active':'')+'">'+v+'</button>').join('');$('metrics').innerHTML=metric('Active visits',vs.length)+metric('Confirmed ready',vs.filter(ready).length)+metric('In repair',vs.filter(v=>v.stage==='repair').length)+metric('Approval pending',vs.filter(v=>v.approval!=='confirmed').length)+metric('Material unconfirmed',vs.filter(v=>v.materials!=='confirmed').length);renderWork();renderDetail()}
 function csrFollowUp(v){
-  if(v.stage==='quality')return ['Post-repair','Quality stage recorded; await shop progression'];
-  if(v.stage==='disposition')return ['Post-repair','Review disposition before closing the visit'];
+  if(v.stage==='quality'||v.stage==='disposition'){
+    const clearance=v.inspections?.at(-1)?.clearance??'pending';
+    const cues={
+      pending:'Await initial Shop inspection pass',
+      failed:'Failed inspection · await Shop resolution',
+      disputed:'Disputed inspection · await Shop resolution',
+      reinspect:'Resolution recorded · await fresh linked Shop pass',
+      clear:v.stage==='disposition'?'Current pass · CSR can close the demo visit':'Current pass · await Shop advance to Disposition'
+    };
+    return ['Post-repair',cues[clearance]||'Review inspection status'];
+  }
   if(v.stage==='repair')return ['Shop workflow','Repair in progress'];
   const pending=[];
   if(v.approval!=='confirmed')pending.push('approval ('+v.approval+')');
