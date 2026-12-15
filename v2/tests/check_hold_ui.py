@@ -415,7 +415,7 @@ def exercise(driver_url, profile):
             (24, "Gate follow-up", "Review materials (pending)"),
             (28, "Gate follow-up", "Review approval (pending) and materials (pending)"),
             (30, "Shop workflow", "Await shop completion of cleaning"),
-            (32, "Post-repair", "Quality stage recorded; await shop progression"),
+            (32, "Post-repair", "Await initial Shop inspection pass"),
         ):
             v = board_visits[visit_id]
             actual = queue_row(visit_id)
@@ -528,7 +528,28 @@ def exercise(driver_url, profile):
             assert fixed["fixed"] and (fixed["bay"], fixed["start"], fixed["end"]) == (1, 0, 9)
         assert workspace() == updated
         print(f"Shop remaining days 2 -> 9 in bay 1; scheduler baseline for DEMO 120026: {old_slot} -> {new_slot}.")
-        check_intake(click, js, read_api, wait_for)
+        switch(csr_tab)
+        click('[data-role="csr"]')
+        js("""window.queueWrites = [];
+              const send = window.fetch.bind(window);
+              window.fetch = (url, opts) => {
+                if ((opts?.method || 'GET') !== 'GET') window.queueWrites.push(String(url));
+                return send(url, opts);
+              };""")
+        switch(scheduler_tab)
+
+        def check_queue_cue(visit_id, expected_cue):
+            snapshot = workspace()
+            switch(csr_tab)
+            caption = f"Harwick · workspace revision {snapshot['revision']}"
+            wait_for(lambda: evidence("#csr-queue caption") == caption, "CSR queue poll " + caption)
+            row = queue_row(visit_id)
+            assert row[0] == "Post-repair" and row[3] == expected_cue, (caption, row)
+            assert js("return window.queueWrites") == []
+            assert workspace() == snapshot
+            switch(scheduler_tab)
+
+        check_intake(click, js, read_api, wait_for, check_queue_cue)
 
         # Harwick includes extended active work, a closed dated visit and unplaced work.
         manager_snapshot = workspace()
