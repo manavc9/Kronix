@@ -287,3 +287,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-044 · 2026-12-15 UTC · Stopped backup preserves an unresolved inspection hold
 - Integrated test-only source `7711f0576b66658bfda5c0c3123541702daf91b5`. A separate copy of a stopped backup reopened at revision 2 with failed evidence F15, full audit and matching plan. The restored visit's current-version closure request was denied without mutation. The backup stayed byte-identical and the independent original retained revision 5, with resolution and linked fresh pass preserved.
 - Reviewed source and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49466197957/job/152275131293). Same-host Linux clean-stop recovery with fictional data only; no live backup, Windows recovery, runtime change or deployment. Integrated CI pending; main unchanged.
+
+- Integrated KRX-044 head `e652b79` passed [CI 49466478492](https://github.com/manavc9/Kronix/actions/runs/49466478492).
+
+## KRX-045 · 2026-12-15 UTC · CSR queue inspection next steps
+- Integrated presentation and tests from `c1738a03079ceb3819835e9cc3eecb8d3d97ff6f`. Post-repair rows distinguish awaiting initial pass, failed or disputed hold, awaiting linked reinspection, and the next step with current clearance. Only cleared Disposition offers the demo closure cue. No app command, role, persistence or grouping changed.
+- Reviewed source and [feature CI](https://github.com/manavc9/Kronix/actions/runs/49522940220/job/152466950884). A separate CSR Chrome tab polled the same stored revision and showed Shop's dispute, resolution and linked-pass updates without writing to the workspace. First-failure wording was not separately checked in Chrome. No actual QA/departure or deploy. Integrated CI pending; main untouched.
