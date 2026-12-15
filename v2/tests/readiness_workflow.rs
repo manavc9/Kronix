@@ -589,5 +589,62 @@ fn check_last_crew_restart(seed: &Value, dir: &Path) {
     retry();
     drop(server);
     let _restored = Server::start(&db);
+    let harwick = "/api/plan?facility=Harwick";
+    let harwick_before = get(harwick);
     retry();
+    assert_eq!(get(harwick), harwick_before);
+    check_harwick_start(&saved, &projection, &harwick_before);
+}
+
+fn check_harwick_start(saved: &Value, thornfield: &Value, harwick: &Value) {
+    let visits = saved["visits"].as_array().unwrap();
+    let index = visits.iter().position(|v| v["id"] == 21).unwrap();
+    let visit = &visits[index];
+    assert_eq!(visit["facility"], "Harwick");
+    assert_eq!(visit["stage"], "ready");
+    assert_eq!(visit["approval"], "confirmed");
+    assert_eq!(visit["materials"], "confirmed");
+    let winner = visits.iter().find(|v| matches!(v["id"].as_u64(), Some(3 | 4))
+        && v["stage"] == "repair").unwrap();
+    let bay = winner["bay"].as_u64().unwrap();
+    let version = visit["version"].as_u64().unwrap();
+    let fixed = |plan: &Value| -> Vec<Value> {
+        plan["baseline"]["rows"].as_array().unwrap().iter()
+            .filter(|r| r["fixed"] == true).cloned().collect()
+    };
+    assert_eq!(fixed(thornfield).len(), 3);
+    let previous = fixed(harwick);
+    assert_eq!(previous.len(), 2);
+    assert!(previous.iter().all(|r| r["bay"] != bay));
+
+    // Thornfield uses this bay number, but Harwick has its own bay and remaining crew.
+    let cmd = json!({"visit_id": 21, "expected_version": version, "role": "shop",
+                     "action": "start", "value": bay.to_string()});
+    let after: Value = serde_json::from_str(&request("/api/command", Some(&cmd), "200")).unwrap();
+    let mut expected = saved.clone();
+    let revision = saved["revision"].as_u64().unwrap() + 1;
+    expected["revision"] = json!(revision);
+    expected["visits"][index]["version"] = json!(version + 1);
+    expected["visits"][index]["stage"] = json!("repair");
+    expected["visits"][index]["bay"] = json!(bay);
+    let event = after["audit"].as_array().unwrap().last().unwrap();
+    assert!(event["at"].as_str().is_some_and(|at| !at.is_empty()));
+    expected["audit"].as_array_mut().unwrap().push(json!({"revision": revision, "visit_id": 21,
+        "role": "shop", "action": "start", "at": event["at"]}));
+    assert_eq!(after, expected);
+    assert_eq!(get("/api/workspace"), expected);
+
+    let mut unchanged = thornfield.clone();
+    for projection in ["baseline", "proposed"] {
+        assert_eq!(unchanged[projection]["revision"], saved["revision"]);
+        unchanged[projection]["revision"] = json!(revision);
+    }
+    assert_eq!(get("/api/plan?facility=Thornfield"), unchanged);
+    let current = get("/api/plan?facility=Harwick");
+    assert_eq!(current["baseline"]["revision"], revision);
+    let actual = fixed(&current);
+    assert_eq!(actual.len(), previous.len() + 1);
+    assert!(previous.iter().all(|row| actual.contains(row)));
+    assert!(actual.iter().any(|r| r["visit_id"] == 21 && r["bay"] == bay
+        && r["start"] == 0 && r["end"] == visit["repair_days"]));
 }
