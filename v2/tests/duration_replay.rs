@@ -11,6 +11,7 @@ fn duration_replay_cli_is_reproducible() {
     };
     let first = run();
     assert_eq!(first, run());
-    assert_eq!(first.lines().filter(|line| line.contains("/384, placed late=")).count(), 2);
+    assert_eq!(first.lines().filter(|line| line.contains("/384, placed late=")).count(), 6);
+    assert_eq!(first.lines().filter(|line| line.contains("finished=")).count(), 18);
     io::stdout().write_all(first.as_bytes()).unwrap();
 }
