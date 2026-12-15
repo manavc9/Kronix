@@ -13,7 +13,7 @@ def post(path, payload):
         return json.load(response)
 
 
-def check_intake(click, js, read_api, wait_for):
+def check_intake(click, js, read_api, wait_for, check_queue_cue):
     car = "DEMO 900001"
     workspace = lambda: read_api("/api/workspace")
 
@@ -163,6 +163,7 @@ def check_intake(click, js, read_api, wait_for):
         assert workspace() == before
 
     command("shop", "advance", {"stage": "quality", "bay": None})
+    check_queue_cue(first, "Await initial Shop inspection pass")
     check_post_repair_commitment("quality")
     assert [r for r in projection()["rows"] if r["fixed"]] == initial_fixed
     command("shop", "advance", {}, rejection="Current inspection pass required")
@@ -179,10 +180,12 @@ def check_intake(click, js, read_api, wait_for):
         assert evidence in js("return document.querySelector('.inspection-history').innerText")
 
     observe("inspect_pass", "DEMO-PASS-1", "clear")
+    check_queue_cue(first, "Current pass · await Shop advance to Disposition")
     assert "Shop can advance to Disposition" in guidance()
     command("shop", "advance", {"stage": "disposition"})
     check_post_repair_commitment("disposition")
     observe("inspect_dispute", "DEMO-DISPUTE", "disputed")
+    check_queue_cue(first, "Disputed inspection · await Shop resolution")
     dispute_help = guidance()
     assert "explicit resolution of the dispute" in dispute_help and "pass observation alone" in dispute_help
     disputed = workspace()
@@ -198,9 +201,11 @@ def check_intake(click, js, read_api, wait_for):
     command("csr", "advance", {}, rejection="Current inspection pass required")
     assert guidance() == dispute_help  # CSR sees why closure was refused.
     observe("inspect_resolve", "DEMO-RESOLVE", "reinspect")
+    check_queue_cue(first, "Resolution recorded · await fresh linked Shop pass")
     command("csr", "advance", {}, rejection="Current inspection pass required")
     assert "fresh pass linked to that resolution" in guidance()
     observe("inspect_pass", "DEMO-PASS-2", "clear")
+    check_queue_cue(first, "Current pass · CSR can close the demo visit")
     assert "CSR can close" in guidance() and "Physical QA and departure remain unverified" in guidance()
     command("csr", "advance", {"stage": "closed"})
     final_plan = projection()
