@@ -281,3 +281,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-043 · 2026-12-15 UTC · Legacy car versus visit field map
 - Integrated the [source-linked map](https://github.com/manavc9/Kronix/blob/db7be41fc5ff1189f08910851446d7e0cfaf2b6e/v2/INTAKE-CONTRACT.md#legacy-identity-field-map--krx-043). Legacy car and work-order keys are distinct, and spot/activity records provide evidence without creating another visit. The legacy model does not establish unique mark/number or alias history. KRX-028 remains three fictional candidates and four reviews, not an import.
 - Reviewed the docs-only change and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49449637886/job/152219603711). Production matching, authorized sources and destination rights remain open. No real records read or imported, no schema or runtime changes. Integrated CI pending; main unchanged.
+
+- Integrated KRX-043 head `a6fb8ad` passed [CI 49449899267](https://github.com/manavc9/Kronix/actions/runs/49449899267).
+
+## KRX-044 · 2026-12-15 UTC · Stopped backup preserves an unresolved inspection hold
+- Integrated test-only source `7711f0576b66658bfda5c0c3123541702daf91b5`. A separate copy of a stopped backup reopened at revision 2 with failed evidence F15, full audit and matching plan. The restored visit's current-version closure request was denied without mutation. The backup stayed byte-identical and the independent original retained revision 5, with resolution and linked fresh pass preserved.
+- Reviewed source and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49466197957/job/152275131293). Same-host Linux clean-stop recovery with fictional data only; no live backup, Windows recovery, runtime change or deployment. Integrated CI pending; main unchanged.
