@@ -269,3 +269,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-041 · 2026-12-14 local · Stabilize the manager browser assertion
 - [Timing probe](https://github.com/manavc9/Kronix/actions/runs/49412869488) demonstrated that the test's redundant refresh could replace an observed table with a loading state before the separate row read. The original failure lacked observed revision and row diagnostics, so the precise original ordering is unconfirmed.
 - Integrated test-only source `ad645a01ccbe22eff11435e27fcc40fde721a6e9`. The test now captures the Harwick revision header and rows together and asserts the exact row once the expected revision renders. Existing explicit refresh/denial tests remain; no app behavior changed. Reviewed source and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49412885638/job/152092669815); Cargo suite, build and Linux smoke passed. Integrated CI pending; main untouched.
+
+- Integrated KRX-041 head `a902b54` passed [CI 49413262488](https://github.com/manavc9/Kronix/actions/runs/49413262488).
+
+## KRX-042 · 2026-12-15 UTC · Facility-local repair capacity
+- Integrated served test source `df6f96de6cb0a688a4e7c1684ee7b19384685216`. Thornfield refused a current-version start when its crews were full, even though Harwick had room. The denial left both plans and all records unchanged. Harwick then started a confirmed-ready visit in a bay with the same number as an occupied Thornfield bay. Exactly one audit entry and Harwick fixed placement were added; Thornfield's placements stayed the same at the new shared revision.
+- Reviewed test-only changes and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49433353033/job/152163846079), which passed Cargo tests, build and Linux smoke. This tests capacity accounting, not data isolation or authenticated authorization; browser not exercised for this case. Integrated CI pending; main unchanged.
