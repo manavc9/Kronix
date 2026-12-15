@@ -1,0 +1,9 @@
+[
+  {"car":{"id":1,"car_mark":"DEMO","car_number":"910001"},"work_order":{"id":11,"car_id":1,"location_id":1,"visit_number":1,"date_arrived":"2030-01-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null},
+  {"car":{"id":2,"car_mark":"DEMO","car_number":"910002"},"work_order":{"id":21,"car_id":2,"location_id":1,"visit_number":1,"date_arrived":"2030-01-01","is_closed":true,"estimate_approved":null,"parts_status":"Unknown"},"status_event":{"work_order_id":21,"field_name":"status","new_value":"Completed","created_at":"2030-01-12T10:00:00"}},
+  {"car":{"id":2,"car_mark":"DEMO","car_number":"910002"},"work_order":{"id":22,"car_id":2,"location_id":2,"visit_number":2,"date_arrived":"2030-02-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null},
+  {"car":{"id":3,"car_mark":"DEMO","car_number":"910003"},"work_order":{"id":31,"car_id":3,"location_id":1,"visit_number":1,"date_arrived":"2030-01-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null},
+  {"car":{"id":3,"car_mark":"DEMO","car_number":"910003"},"work_order":{"id":32,"car_id":3,"location_id":2,"visit_number":2,"date_arrived":"2030-02-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null},
+  {"car":{"id":4,"car_mark":"DEMO","car_number":"910004"},"work_order":{"id":41,"car_id":4,"location_id":1,"visit_number":1,"date_arrived":"2030-01-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null},
+  {"car":{"id":5,"car_mark":"DEMO","car_number":"910004"},"work_order":{"id":51,"car_id":5,"location_id":2,"visit_number":1,"date_arrived":"2030-02-01","is_closed":false,"estimate_approved":null,"parts_status":"Unknown"},"status_event":null}
+]
