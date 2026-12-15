@@ -275,3 +275,9 @@ Source of truth for reviewable Kronix 2.0 checkpoints, separate from Mach. All d
 ## KRX-042 · 2026-12-15 UTC · Facility-local repair capacity
 - Integrated served test source `df6f96de6cb0a688a4e7c1684ee7b19384685216`. Thornfield refused a current-version start when its crews were full, even though Harwick had room. The denial left both plans and all records unchanged. Harwick then started a confirmed-ready visit in a bay with the same number as an occupied Thornfield bay. Exactly one audit entry and Harwick fixed placement were added; Thornfield's placements stayed the same at the new shared revision.
 - Reviewed test-only changes and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49433353033/job/152163846079), which passed Cargo tests, build and Linux smoke. This tests capacity accounting, not data isolation or authenticated authorization; browser not exercised for this case. Integrated CI pending; main unchanged.
+
+- Integrated KRX-042 head `f1d9590` passed [CI 49433856754](https://github.com/manavc9/Kronix/actions/runs/49433856754).
+
+## KRX-043 · 2026-12-15 UTC · Legacy car versus visit field map
+- Integrated the [source-linked map](https://github.com/manavc9/Kronix/blob/db7be41fc5ff1189f08910851446d7e0cfaf2b6e/v2/INTAKE-CONTRACT.md#legacy-identity-field-map--krx-043). Legacy car and work-order keys are distinct, and spot/activity records provide evidence without creating another visit. The legacy model does not establish unique mark/number or alias history. KRX-028 remains three fictional candidates and four reviews, not an import.
+- Reviewed the docs-only change and [exact feature CI](https://github.com/manavc9/Kronix/actions/runs/49449637886/job/152219603711). Production matching, authorized sources and destination rights remain open. No real records read or imported, no schema or runtime changes. Integrated CI pending; main unchanged.
