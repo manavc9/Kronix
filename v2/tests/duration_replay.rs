@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::process::Command;
 
 #[test]
@@ -11,5 +12,5 @@ fn duration_replay_cli_is_reproducible() {
     let first = run();
     assert_eq!(first, run());
     assert_eq!(first.lines().filter(|line| line.contains("/384, placed late=")).count(), 2);
-    println!("{first}");
+    io::stdout().write_all(first.as_bytes()).unwrap();
 }
